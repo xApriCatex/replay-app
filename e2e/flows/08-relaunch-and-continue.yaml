@@ -1,0 +1,29 @@
+# Closed and opened again: everything is still there, and carrying on writing adds to the same history.
+appId: app.replayjournal
+name: Carrying on after a restart
+---
+- stopApp
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- assertVisible: ".*Plain note.*"
+- assertVisible: ".*All ok.*"
+- tapOn: ".*Asked note.*"
+- extendedWaitUntil:
+    visible:
+      id: "continue"
+    timeout: 15000
+- tapOn:
+    id: "continue"
+- extendedWaitUntil:
+    visible:
+      id: "editor"
+    timeout: 15000
+- inputText: ", again."
+- tapOn:
+    id: "done"
+- extendedWaitUntil:
+    visible: "Asked note, again\\."
+    timeout: 15000
+- takeScreenshot: 12-after-relaunch

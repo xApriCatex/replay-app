@@ -1,0 +1,25 @@
+# Forgetting how the first entry was written keeps its text. run.sh checks the deleted word is gone from disk.
+appId: app.replayjournal
+name: Forget keeps the text
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn: ".*I am fine\\. Then I slept.*"
+- extendedWaitUntil:
+    visible:
+      id: "continue"
+    timeout: 15000
+- tapOn:
+    id: "forget"
+- extendedWaitUntil:
+    visible: "The pauses and deleted words are removed from this phone for good\\..*"
+    timeout: 15000
+- tapOn:
+    text: "Forget"
+    below: "The pauses and deleted words are removed from this phone for good\\..*"
+- extendedWaitUntil:
+    visible: "No writing history is kept for this entry\\."
+    timeout: 15000
+- assertVisible: "I am fine\\. Then I slept\\."

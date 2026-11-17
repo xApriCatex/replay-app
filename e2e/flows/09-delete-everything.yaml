@@ -1,0 +1,31 @@
+# Delete everything: the journal is empty and stays empty after a restart. run.sh checks the files on disk.
+appId: app.replayjournal
+name: Delete everything
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn:
+    id: "open-settings"
+- scrollUntilVisible:
+    element: "Delete everything"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "Delete everything"
+- extendedWaitUntil:
+    visible: "All \\d+ entries and their history are removed from this phone for good\\."
+    timeout: 15000
+- tapOn:
+    text: "Delete everything"
+    below: "All \\d+ entries and their history are removed from this phone for good\\."
+- extendedWaitUntil:
+    visible: "Your entries will appear here\\."
+    timeout: 30000
+- takeScreenshot: 13-after-delete-everything
+- stopApp
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- assertVisible: "Your entries will appear here\\."

@@ -46,25 +46,20 @@ xcrun simctl bootstatus "$UDID" -b | tail -2
 xcrun simctl install "$UDID" "$APP" || exit 1
 NAME="$(basename "$APP" .app)"
 
-# The app's own database, read directly: the screen saying "Saved" is not proof that anything was stored.
+# The app's own journal file, read directly.
 db() {
   local DATA
   DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data 2>/dev/null)" || return 1
-  find "$DATA" -name replay.db -type f 2>/dev/null | head -1
+  find "$DATA" -name journal.db -type f 2>/dev/null | head -1
 }
-# check_rows <what> <expected output> <sql>
-check_rows() {
-  local FILE GOT=""
-  for _ in $(seq 1 10); do
-    FILE="$(db)"
-    if [ -n "$FILE" ]; then
-      GOT="$(sqlite3 -readonly "$FILE" "$3" 2>&1 | tr '\n' ';')"
-      if [ "$GOT" = "$2" ]; then echo "Database: $1 (ok: $GOT)"; return 0; fi
-    fi
-    sleep 2
-  done
-  echo "FAILED: the app's database $1: got '${GOT:-no database file}', needed '$2'."
-  return 1
+check() { # check <check_db.py arguments...>
+  local FILE
+  for _ in $(seq 1 10); do FILE="$(db)"; [ -n "$FILE" ] && break; sleep 2; done
+  if [ -z "$FILE" ]; then echo "FAILED: no journal file in the app's data"; return 1; fi
+  python3 "$HERE/check_db.py" "$FILE" "$@"
+}
+copy_db() {
+  local FILE; FILE="$(db)"; [ -n "$FILE" ] && cp "$FILE"* "$OUT/" 2>/dev/null || true
 }
 
 FAILED=0
@@ -85,7 +80,7 @@ for FLOW in "$HERE"/flows/*.yaml; do
     else
       echo "The app was not running when the flow failed (processes with its name: $(pgrep -fl "$NAME" | head -3))."
     fi
-    # 01 makes the income source and 02 the entries every later flow reads: without them nothing else can pass.
+    # 01 gives consent and 02 writes the entry every later flow reads: without them nothing else can pass.
     case "$F" in
       01-*|02-*) break ;;
     esac
@@ -94,33 +89,40 @@ for FLOW in "$HERE"/flows/*.yaml; do
   # What the app really stored after each flow.
   case "$F" in
     01-*)
-      check_rows "holds the one income source made on the welcome screen" "Plumbing|self;" \
-        "select name, kind from business" || { FAILED=1; break; }
-      check_rows "holds no entries yet" "0;" "select count(*) from entry" || { FAILED=1; break; } ;;
+      check sql "select v from settings where k='historyMode'" "always;" || { FAILED=1; break; }
+      check sql "select count(*) from entries" "0;" || { FAILED=1; break; } ;;
     02-*)
-      check_rows "holds exactly the two entries the robot typed" "in|25000|Mrs Patel|se.turnover;out|1250|Screwfix|se.costOfGoods;" \
-        "select flow, amount, title, category from entry order by flow" || { FAILED=1; break; } ;;
-    03-*)
-      check_rows "still holds the same two entries after $F" "2|23750;"         "select count(*), sum(case flow when 'in' then amount else -amount end) from entry" || FAILED=1
-      # The quarter pack really went out: the share sheet closed (the count of packs shared went up) and the file the
-      # app wrote holds the income source and the two entries' totals (250.00 in, 12.50 out, 237.50 profit).
-      check_rows "counts one quarter pack shared" "1;" "select value from setting where key='packsShared'" || FAILED=1
-      PACK="$(find "$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)" -name '*quarter-pack*.csv' -type f 2>/dev/null | head -1)"
-      if [ -n "$PACK" ] && grep -q "Plumbing" "$PACK" && grep -q "250\.00" "$PACK" && grep -q "12\.50" "$PACK" && grep -q "237\.50" "$PACK"; then
-        echo "Quarter pack: $(basename "$PACK") holds Plumbing and both entries' totals (ok)"; cp "$PACK" "$OUT"/
-      else
-        echo "FAILED: no quarter pack file holding Plumbing and the totals 250.00, 12.50, 237.50 (found: '${PACK:-none}')."; FAILED=1
-      fi ;;
+      # One entry, its text exactly as the robot left it, a history that rebuilds it, and the deleted word kept in it.
+      check sql "select text, history from entries" "I am fine. Then I slept.|1;" || { FAILED=1; break; }
+      check rebuild || { FAILED=1; break; }
+      check deleted "sad" || FAILED=1
+      # the long pause the robot took (over 10 s) is in the stored times
+      check sql "select count(*) > 0 from edits e join edits f on f.entry = e.entry and f.seq = e.seq + 1 where f.t - e.t >= 10000" "1;" || FAILED=1 ;;
+    03-*|04-*)
+      check sql "select count(*), sum(history) from entries" "1|1;" || FAILED=1
+      check rebuild || FAILED=1 ;;
     05-*)
-      # Delete everything leaves nothing: no entries, no income source, back to the welcome screen, no exported files.
-      check_rows "holds nothing after Delete everything" "0|0|0;"         "select (select count(*) from entry), (select count(*) from business), (select count(*) from trip)" || FAILED=1
-      LEFT="$(find "$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)" -name '*.csv' -type f 2>/dev/null)"
-      if [ -n "$LEFT" ]; then echo "FAILED: exported files survived Delete everything: $LEFT"; FAILED=1
-      else echo "Files: no exported file left after Delete everything (ok)"; fi ;;
-    *)
-      # Looking at Export, Pro, Settings and Privacy changes no record.
-      check_rows "still holds the same two entries after $F" "2|23750;" \
-        "select count(*), sum(case flow when 'in' then amount else -amount end) from entry" || FAILED=1 ;;
+      # The entry whose history was turned off: its text kept, no edits, and the word typed then deleted is gone from disk.
+      check sql "select text, history, edits from entries where text = 'All ok'" "All ok|0|0;" || FAILED=1
+      check rebuild || FAILED=1
+      check absent zanzibarquux zanzibar || FAILED=1 ;;
+    06-*)
+      # "Forget how this was written" on the first entry: the text stays, nothing of how it was written does.
+      check sql "select text, history, edits from entries where text like 'I am fine%'" "I am fine. Then I slept.|0|0;" || FAILED=1
+      check sql "select count(*) from edits" "0;" || FAILED=1
+      check absent "sad" || FAILED=1 ;;
+    07-*)
+      # Text only, then Ask: the text-only entry keeps no history; the asked one keeps it as chosen.
+      check sql "select text, history from entries where text in ('Plain note', 'Asked note') order by text" "Asked note|1;Plain note|0;" || FAILED=1
+      check rebuild || FAILED=1 ;;
+    08-*)
+      # Reopened after the app was closed: carrying on writing keeps the history whole and in order.
+      check sql "select text from entries where text like 'Asked note%'" "Asked note, again.;" || FAILED=1
+      check rebuild || FAILED=1 ;;
+    09-*)
+      copy_db
+      check sql "select (select count(*) from entries), (select count(*) from edits)" "0|0;" || FAILED=1
+      check absent "Asked note" "Plain note" "slept" || FAILED=1 ;;
   esac
 done
 

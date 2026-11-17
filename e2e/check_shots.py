@@ -15,9 +15,8 @@ from PIL import Image
 
 # A real screen of text measured well above this; a blank or splash-only screen is below 0.005.
 FLOOR = 0.02
-EXPECTED = ['01-welcome', '02-first-source', '03-quarter-empty', '04-money-out', '05-money-in', '06-quarter-totals',
-            '07-quarter-after-restart', '08-export', '09-pro', '10-pro-after-buy', '11-pro-after-restore',
-            '12-settings', '13-second-source-locked', '14-privacy', '15-after-delete-everything']
+EXPECTED = ['01-consent', '02-empty-journal', '03-writing', '04-entry', '05-replay-pause', '06-replay-end', '07-replay-step-back',
+            '08-marks', '09-details', '10-history-off', '11-ask', '12-after-relaunch', '13-after-delete-everything']
 
 
 def ink(path):

@@ -1,0 +1,24 @@
+# The quiet marks on the finished text, and the numbers, only when asked for.
+appId: app.replayjournal
+name: Marks and details on request
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn: ".*I am fine\\. Then I slept.*"
+- extendedWaitUntil:
+    visible:
+      id: "continue"
+    timeout: 15000
+- assertNotVisible: ".*\\[paused.*"
+- tapOn:
+    id: "marks-toggle"
+- assertVisible: ".*\\[paused 1\\d s\\].*"
+- takeScreenshot: 08-marks
+- tapOn:
+    id: "details-toggle"
+- assertVisible: "Words kept: 6"
+- assertVisible: "Characters taken out on the way: 3"
+- assertVisible: "Sittings: 1"
+- takeScreenshot: 09-details

@@ -1,0 +1,12 @@
+appId: app.replayjournal
+---
+- launchApp
+# The simulator sometimes asks to sign in to an Apple Account on first launch; that is not the app.
+- repeat:
+    while:
+      visible: "(Sign in to Apple.Account|You must enter both your Apple.Account and password\\.)"
+    times: 4
+    commands:
+      - tapOn: "Cancel"
+      - waitForAnimationToEnd:
+          timeout: 5000

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds the Release app for the simulator into <repo>/sim-app (used by .github/workflows/ios-simulator-test.yml).
 # This file is part of the key the built app is kept under: change it and the next run compiles again.
-# Replay's app is the repo folder itself (Keep & Toss keeps it in app/).
+# Replay's app is the repo folder itself.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="${RUNNER_TEMP:-/tmp}"

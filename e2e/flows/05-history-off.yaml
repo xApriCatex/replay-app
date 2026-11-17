@@ -1,0 +1,36 @@
+# Turning history off while writing forgets what was kept so far. run.sh then searches the app's files on disk
+# for the word typed and deleted before it was turned off.
+appId: app.replayjournal
+name: History off forgets at once
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn:
+    id: "new-entry"
+- extendedWaitUntil:
+    visible:
+      id: "editor"
+    timeout: 15000
+- inputText: "All zanzibarquux"
+- eraseText: 12
+- inputText: "ok"
+- tapOn:
+    id: "history-toggle"
+- extendedWaitUntil:
+    visible: "The pauses and the words you deleted so far are forgotten now\\..*"
+    timeout: 15000
+- tapOn:
+    text: "Turn off and forget"
+    below: "The pauses and the words you deleted so far are forgotten now\\..*"
+- extendedWaitUntil:
+    visible: "History off"
+    timeout: 10000
+- tapOn:
+    id: "done"
+- extendedWaitUntil:
+    visible: "No writing history is kept for this entry\\."
+    timeout: 15000
+- assertNotVisible: "Watch how you wrote this"
+- takeScreenshot: 10-history-off

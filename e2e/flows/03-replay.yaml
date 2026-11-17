@@ -1,0 +1,44 @@
+# Watching the entry being written again: the pause banner, the deletion, the end, stepping back and forward.
+appId: app.replayjournal
+name: The replay plays, pauses and steps
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn: ".*I am fine\\. Then I slept.*"
+- extendedWaitUntil:
+    visible:
+      id: "continue"
+    timeout: 15000
+- startRecording: replay
+- tapOn:
+    id: "watch"
+# Just after the deletion the text so far is back to "I am", and the long pause is named.
+- extendedWaitUntil:
+    visible: "Paused 1\\d s"
+    timeout: 30000
+- assertVisible: "Text so far: I am ?"
+- takeScreenshot: 05-replay-pause
+- extendedWaitUntil:
+    visible: "Play again"
+    timeout: 60000
+- assertVisible: "Text so far: I am fine\\. Then I slept\\."
+- takeScreenshot: 06-replay-end
+- stopRecording
+- tapOn:
+    id: "step-back"
+- tapOn:
+    id: "step-back"
+- tapOn:
+    id: "step-back"
+# Each key was its own step, so three steps back is part-way through the last word, not back at the pause.
+- assertVisible: "Text so far: I am fine\\. Then I sl.*"
+- assertNotVisible: "Text so far: I am fine\\. Then I slept\\."
+- assertVisible: "Step \\d+ of \\d+\\..*"
+- takeScreenshot: 07-replay-step-back
+# A tap on the middle of the slider jumps there: part of the text, not all of it.
+- tapOn:
+    id: "scrubber"
+- assertVisible: "Text so far: I.*"
+- assertNotVisible: "Text so far: I am fine\\. Then I slept\\."

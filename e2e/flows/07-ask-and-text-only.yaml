@@ -1,0 +1,63 @@
+# The other two choices: text only keeps no history; ask each time asks, and keeps what was chosen.
+appId: app.replayjournal
+name: Text only and Ask each time
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn:
+    id: "open-settings"
+- extendedWaitUntil:
+    visible: "Writing history for new entries"
+    timeout: 15000
+- tapOn: "Text only"
+- stopApp
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn:
+    id: "new-entry"
+- extendedWaitUntil:
+    visible: "History off"
+    timeout: 15000
+- inputText: "Plain note"
+- tapOn:
+    id: "done"
+- extendedWaitUntil:
+    visible: "No writing history is kept for this entry\\."
+    timeout: 15000
+- stopApp
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn:
+    id: "open-settings"
+- extendedWaitUntil:
+    visible: "Writing history for new entries"
+    timeout: 15000
+- tapOn: "Ask each time"
+- stopApp
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn:
+    id: "new-entry"
+- extendedWaitUntil:
+    visible: "Keep the writing history for this entry\\?"
+    timeout: 10000
+- takeScreenshot: 11-ask
+- tapOn:
+    id: "ask-keep"
+- extendedWaitUntil:
+    visible: "History on"
+    timeout: 15000
+- inputText: "Asked note"
+- tapOn:
+    id: "done"
+- extendedWaitUntil:
+    visible: "Watch how you wrote this"
+    timeout: 15000

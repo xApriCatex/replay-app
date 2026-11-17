@@ -1,0 +1,32 @@
+# Writing the first entry the way people do: a word typed, deleted, a long pause, then the rest.
+# run.sh then checks the stored history rebuilds the text exactly, keeps the deleted word and the pause.
+appId: app.replayjournal
+name: Writing records every change
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn:
+    id: "new-entry"
+- extendedWaitUntil:
+    visible:
+      id: "editor"
+    timeout: 15000
+- assertVisible: "History on"
+- inputText: "I am sad"
+- eraseText: 3
+# a pause of over 10 seconds, the kind the replay shortens and names
+- extendedWaitUntil:
+    visible: "__never_on_screen__"
+    timeout: 12000
+    optional: true
+- inputText: "fine. Then I slept."
+- takeScreenshot: 03-writing
+- tapOn:
+    id: "done"
+- extendedWaitUntil:
+    visible: "Watch how you wrote this"
+    timeout: 15000
+- assertVisible: "I am fine\\. Then I slept\\."
+- takeScreenshot: 04-entry
