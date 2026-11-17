@@ -1,0 +1,27 @@
+{
+  "testRunner": "jest",
+  "jest": {
+    "projectType": "custom",
+    "enableFindRelatedTests": false
+  },
+  "mutate": [
+    "src/lib/money.ts",
+    "src/lib/taxyear.ts",
+    "src/lib/model.ts",
+    "src/lib/csv.ts",
+    "src/lib/backup.ts",
+    "src/lib/clock.ts",
+    "src/lib/store.ts:127-160"
+  ],
+  "coverageAnalysis": "off",
+  "reporters": [
+    "json",
+    "clear-text"
+  ],
+  "jsonReporter": {
+    "fileName": "reports/mutation/strict.json"
+  },
+  "tempDirName": ".stryker-tmp",
+  "concurrency": 3,
+  "timeoutMS": 20000
+}
