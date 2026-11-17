@@ -13,11 +13,14 @@
       "bundleIdentifier": "app.replayjournal",
       "config": {
         "usesNonExemptEncryption": false
+      },
+      "entitlements": {
+        "com.apple.developer.default-data-protection": "NSFileProtectionComplete"
       }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#feeed3",
+        "backgroundColor": "#f4f1ec",
         "foregroundImage": "./assets/images/android-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false
@@ -31,31 +34,13 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#f5f2ea",
+          "backgroundColor": "#f4f1ec",
           "dark": {
-            "backgroundColor": "#141618"
+            "backgroundColor": "#16161a"
           }
         }
       ],
-      "expo-sqlite",
-      "expo-sharing",
-      "@react-native-community/datetimepicker",
-      "expo-iap",
-      "expo-secure-store",
-      [
-        "expo-image-picker",
-        {
-          "photosPermission": "Replay opens your photos only when you choose a receipt to attach to an entry.",
-          "cameraPermission": "Replay uses the camera only when you take a photo of a receipt for an entry.",
-          "microphonePermission": false
-        }
-      ],
-      [
-        "expo-local-authentication",
-        {
-          "faceIDPermission": "Replay uses Face ID only to unlock the app when you turn on the app lock."
-        }
-      ]
+      "expo-sqlite"
     ],
     "experiments": {
       "typedRoutes": true,

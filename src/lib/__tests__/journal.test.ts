@@ -1,0 +1,123 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- Node's own SQLite stands in for the phone's */
+import { mkdtempSync, readdirSync, readFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+
+import { Recorder } from '../edits';
+import {
+  createEntry, type Db, deleteEntry, dropIfEmpty, forgetHistory, getEntry, historyMode, listEntries, loadEdits, recordEdit,
+  setSetting, startHistory, openDb,
+} from '../journal';
+import { Timeline } from '../replay';
+
+const { DatabaseSync } = require('node:sqlite');
+
+function nodeDb(file: string): Db & { close(): void } {
+  const d = new DatabaseSync(file);
+  const p = (x?: (string | number | null)[]) => x ?? [];
+  return {
+    execSync: sql => d.exec(sql),
+    runSync: (sql, x) => d.prepare(sql).run(...p(x)),
+    getAllSync: (sql, x) => d.prepare(sql).all(...p(x)),
+    getFirstSync: (sql, x) => d.prepare(sql).get(...p(x)) ?? null,
+    withTransactionSync: fn => {
+      d.exec('BEGIN');
+      try { fn(); d.exec('COMMIT'); } catch (e) { d.exec('ROLLBACK'); throw e; }
+    },
+    close: () => d.close(),
+  };
+}
+
+const dir = mkdtempSync(join(tmpdir(), 'replay-'));
+let n = 0;
+const fresh = () => { const f = join(dir, `j${n++}.db`); const d = nodeDb(f); openDb(d); return { d, f }; };
+
+/** Types text one character at a time through the recorder, storing every edit as the screen does. */
+function type(id: string, r: Recorder, s: string) {
+  for (const ch of s) { const next = r.text + ch; const e = r.change(next); if (e) recordEdit(id, e, next); }
+}
+function backspace(id: string, r: Recorder, k: number) {
+  for (let i = 0; i < k; i++) { const next = r.text.slice(0, -1); const e = r.change(next); if (e) recordEdit(id, e, next); }
+}
+
+test('every edit is stored with the text and rebuilds it after reopening', () => {
+  const { d, f } = fresh();
+  const id = createEntry(true);
+  const r = new Recorder('');
+  type(id, r, 'Today I felt sad');
+  backspace(id, r, 3);
+  type(id, r, 'calm.');
+  d.close();
+  openDb(nodeDb(f)); // the app was killed and opened again
+  const e = getEntry(id)!;
+  expect(e.text).toBe('Today I felt calm.');
+  expect(e.edits).toBe(16 + 3 + 5);
+  const tl = new Timeline(e.base, loadEdits(id), e.text);
+  expect(tl.final).toBe(e.text);
+  // carrying on after reopening keeps the order
+  const r2 = new Recorder(e.text, e.lastT);
+  type(id, r2, ' Then');
+  const all = loadEdits(id);
+  expect(all.every((x, i) => i === 0 || x.t > all[i - 1].t)).toBe(true);
+  expect(new Timeline('', all, getEntry(id)!.text).final).toBe('Today I felt calm. Then');
+});
+
+test('with history off only the finished text is stored', () => {
+  fresh();
+  const id = createEntry(false);
+  const r = new Recorder('');
+  type(id, r, 'private');
+  expect(getEntry(id)).toMatchObject({ text: 'private', edits: 0, history: 0 });
+  expect(loadEdits(id)).toEqual([]);
+});
+
+test('forget keeps the text and leaves no deleted words in the files on disk', () => {
+  const { d, f } = fresh();
+  const id = createEntry(true);
+  const r = new Recorder('');
+  type(id, r, 'I am zanzibarquux');
+  backspace(id, r, 'zanzibarquux'.length);
+  type(id, r, 'fine');
+  const onDisk = () => readdirSync(dir).filter(x => x.startsWith(f.split(/[\\/]/).pop()!))
+    .map(x => readFileSync(join(dir, x)).toString('latin1')).join('');
+  expect(onDisk()).toContain('zanzibar');
+  forgetHistory(id);
+  expect(getEntry(id)).toMatchObject({ text: 'I am fine', history: 0, edits: 0 });
+  expect(loadEdits(id)).toEqual([]);
+  d.execSync('PRAGMA wal_checkpoint(TRUNCATE);');
+  expect(onDisk()).not.toContain('zanzibar');
+  expect(onDisk()).not.toContain('quux');
+});
+
+test('history can start part-way, from the text as it is', () => {
+  fresh();
+  const id = createEntry(false);
+  const r = new Recorder('');
+  type(id, r, 'Before. ');
+  startHistory(id);
+  type(id, r, 'After');
+  const e = getEntry(id)!;
+  expect(e.base).toBe('Before. ');
+  expect(new Timeline(e.base, loadEdits(id), e.text).textAt(0)).toBe('Before. ');
+});
+
+test('deleting an entry removes it and its history; an untouched new entry is dropped', () => {
+  fresh();
+  const a = createEntry(true);
+  type(a, new Recorder(''), 'hello');
+  const b = createEntry(true);
+  dropIfEmpty(b);
+  expect(listEntries().map(x => x.id)).toEqual([a]);
+  deleteEntry(a);
+  expect(listEntries()).toEqual([]);
+  expect(loadEdits(a)).toEqual([]);
+});
+
+test('settings', () => {
+  fresh();
+  expect(historyMode()).toBeUndefined();
+  setSetting('historyMode', 'ask');
+  expect(historyMode()).toBe('ask');
+  setSetting('historyMode', 'bogus');
+  expect(historyMode()).toBeUndefined();
+});

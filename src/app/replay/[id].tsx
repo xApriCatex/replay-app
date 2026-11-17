@@ -1,0 +1,195 @@
+// Watching an entry being written again. Deleted words fade where they were, struck through (colour is never the only
+// signal); long pauses are shortened and named on screen; the slider shows where they fell. With Reduce Motion the
+// replay does not start by itself and nothing fades: each step is shown whole.
+import { useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AccessibilityInfo, type LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { Body, Chip, Chips, Muted, Screen } from '@/components/ui';
+import { getEntry, loadEdits } from '@/lib/journal';
+import { clock, describe, GHOST_MS, pieces, span, Timeline } from '@/lib/replay';
+import { F, NUM, S, themed, useC } from '@/theme';
+
+const SPEEDS = [1, 2, 4] as const;
+
+export default function ReplayScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const st = useSt();
+  const c = useC();
+  const tl = useMemo(() => {
+    const e = getEntry(id);
+    if (!e) return null;
+    try { return new Timeline(e.base, loadEdits(id), e.text); } catch { return null; }
+  }, [id]);
+  const [ms, setMs] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
+  const [still, setStill] = useState(false);
+  const msRef = useRef(0);
+  useEffect(() => { msRef.current = ms; }, [ms]);
+
+  useEffect(() => {
+    let live = true;
+    AccessibilityInfo.isReduceMotionEnabled().then(r => {
+      if (!live) return;
+      setStill(r);
+      if (!r) setPlaying(true);
+    }).catch(() => setPlaying(true));
+    return () => { live = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!playing || !tl) return;
+    let last = Date.now();
+    let raf = 0;
+    const tick = () => {
+      const now = Date.now();
+      const next = Math.min(tl.duration, msRef.current + (now - last) * speed);
+      last = now;
+      msRef.current = next;
+      setMs(next);
+      if (next >= tl.duration) { setPlaying(false); return; }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, speed, tl]);
+
+  if (!tl) return <Screen><Body>This entry has no writing history to replay.</Body></Screen>;
+
+  const f = tl.frame(ms);
+  const banner = tl.bannerAt(ms);
+  const atEnd = ms >= tl.duration;
+
+  const goTo = (n: number) => {
+    n = Math.max(0, Math.min(tl.length, n));
+    setPlaying(false);
+    // Land just after edit n, before any of its deleted words have faded.
+    setMs(n === 0 ? 0 : tl.timeOf(n) + 1);
+    if (n > 0) AccessibilityInfo.announceForAccessibility(describe(tl, n - 1));
+  };
+  const toggle = () => {
+    if (!playing && atEnd) setMs(0);
+    setPlaying(p => !p);
+  };
+
+  return (
+    <Screen edges={['left', 'right', 'bottom']}>
+      <View style={st.page} accessible accessibilityLabel={`Text so far: ${f.text || 'empty'}`} testID="replay-page">
+        <Text style={st.text} testID="replay-text">
+          {render(f.text, f.ghosts, f.caret, playing || !atEnd, still, st, c.ghost)}
+        </Text>
+      </View>
+      <Text style={st.banner} accessibilityLiveRegion="polite" testID="replay-banner">
+        {banner ? (banner.kind === 'sitting' ? `Later, after ${span(banner.real)}` : `Paused ${span(banner.real)}`) : ' '}
+      </Text>
+      <Scrubber tl={tl} ms={ms} onSeek={m => { setPlaying(false); setMs(m); }} onStep={d => goTo(f.n + d)} />
+      <View style={st.clockRow}>
+        <Text style={st.clock} testID="replay-clock">{clock(ms)} / {clock(tl.duration)}</Text>
+        <Muted>Written over {span(tl.realDuration)}{tl.sittings > 1 ? `, ${tl.sittings} sittings` : ''}</Muted>
+      </View>
+      <View style={st.controls}>
+        <Ctl label="Back one step" glyph="‹" onPress={() => goTo(f.n - 1)} testID="step-back" />
+        <Ctl label={playing ? 'Pause' : atEnd ? 'Play again' : 'Play'} glyph={playing ? 'Pause' : atEnd ? 'Again' : 'Play'} onPress={toggle}
+          testID="play" wide />
+        <Ctl label="Forward one step" glyph="›" onPress={() => goTo(f.n + 1)} testID="step-forward" />
+      </View>
+      <Chips>
+        {SPEEDS.map(s => <Chip key={s} label={`${s}×`} on={speed === s} onPress={() => setSpeed(s)} hint={`Plays at ${s} times speed`} />)}
+      </Chips>
+      <Muted>Step {f.n} of {tl.length}. Long pauses are shortened; the clock under the text is the real time.</Muted>
+    </Screen>
+  );
+}
+
+type St = ReturnType<typeof useSt>;
+function render(text: string, ghosts: ReturnType<Timeline['frame']>['ghosts'], caret: number, showCaret: boolean, still: boolean,
+  st: St, ghostColour: string) {
+  const out: React.ReactNode[] = [];
+  let pos = 0;
+  let k = 0;
+  const plain = (s: string) => {
+    // the caret sits inside the plain text
+    if (showCaret && caret >= pos && caret <= pos + s.length) {
+      const cut = caret - pos;
+      if (cut > 0) out.push(s.slice(0, cut));
+      out.push(<Text key={`c${k++}`} style={st.caret}>|</Text>);
+      if (cut < s.length) out.push(s.slice(cut));
+      showCaret = false;
+    } else if (s) out.push(s);
+    pos += s.length;
+  };
+  for (const p of pieces(text, ghosts)) {
+    if (p.ghost === undefined) plain(p.s);
+    else {
+      const opacity = still ? 0.7 : Math.max(0.15, 1 - p.ghost / GHOST_MS);
+      out.push(<Text key={`g${k++}`} style={[st.ghost, { color: ghostColour, opacity }]} accessibilityLabel={`deleted: ${p.s}`}>{p.s}</Text>);
+    }
+  }
+  if (showCaret) out.push(<Text key="c-end" style={st.caret}>|</Text>);
+  return out;
+}
+
+function Ctl({ label, glyph, onPress, testID, wide }: { label: string; glyph: string; onPress: () => void; testID: string; wide?: boolean }) {
+  const st = useSt();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={testID}
+      style={({ pressed }) => [st.ctl, wide && st.ctlWide, pressed && { opacity: 0.7 }]}>
+      <Text style={[st.ctlText, wide && st.ctlTextWide]}>{glyph}</Text>
+    </Pressable>
+  );
+}
+
+/** The slider: drag or tap to move through the writing; ticks show long pauses and new sittings. */
+function Scrubber({ tl, ms, onSeek, onStep }: { tl: Timeline; ms: number; onSeek: (ms: number) => void; onStep: (d: number) => void }) {
+  const st = useSt();
+  const w = useRef(1);
+  const seek = (x: number) => onSeek(Math.max(0, Math.min(1, x / w.current)) * tl.duration);
+  const frac = tl.duration ? ms / tl.duration : 0;
+  return (
+    <View
+      style={st.track}
+      onLayout={(e: LayoutChangeEvent) => { w.current = Math.max(1, e.nativeEvent.layout.width); }}
+      onStartShouldSetResponder={() => true}
+      onMoveShouldSetResponder={() => true}
+      onResponderGrant={e => seek(e.nativeEvent.locationX)}
+      onResponderMove={e => seek(e.nativeEvent.locationX)}
+      accessible
+      accessibilityRole="adjustable"
+      accessibilityLabel="Position in the writing"
+      accessibilityValue={{ text: `${clock(ms)} of ${clock(tl.duration)}` }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={e => onStep(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
+      testID="scrubber">
+      <View style={st.rail} pointerEvents="none" />
+      {tl.marks.filter(m => m.kind !== 'block').map(m => (
+        <View key={`${m.kind}${m.i}`} pointerEvents="none"
+          style={[m.kind === 'sitting' ? st.tickSitting : st.tick, { left: `${(tl.playT[m.i] / tl.duration) * 100}%` }]} />
+      ))}
+      <View style={[st.fill, { width: `${frac * 100}%` }]} pointerEvents="none" />
+      <View style={[st.knob, { left: `${frac * 100}%` }]} pointerEvents="none" />
+    </View>
+  );
+}
+
+const useSt = themed(c => StyleSheet.create({
+  page: { backgroundColor: c.card, borderRadius: 16, borderWidth: 1, borderColor: c.line, padding: S.m, minHeight: 240, marginTop: S.s },
+  text: { fontFamily: F.serif, fontSize: 19, lineHeight: 29, color: c.text },
+  ghost: { textDecorationLine: 'line-through' },
+  caret: { color: c.accent, fontWeight: '300' },
+  banner: { fontFamily: F.sans, fontSize: 15, fontWeight: '600', color: c.mark, textAlign: 'center', minHeight: 22 },
+  track: { height: 44, justifyContent: 'center' },
+  rail: { position: 'absolute', left: 0, right: 0, height: 4, borderRadius: 2, backgroundColor: c.line },
+  fill: { position: 'absolute', left: 0, height: 4, borderRadius: 2, backgroundColor: c.accent },
+  tick: { position: 'absolute', width: 2, height: 12, marginLeft: -1, backgroundColor: c.mark },
+  tickSitting: { position: 'absolute', width: 3, height: 20, marginLeft: -1.5, backgroundColor: c.mark },
+  knob: { position: 'absolute', width: 20, height: 20, borderRadius: 10, marginLeft: -10, backgroundColor: c.accent },
+  clockRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: S.s },
+  clock: { fontFamily: F.sans, fontSize: 15, color: c.text, ...NUM },
+  controls: { flexDirection: 'row', gap: S.s },
+  ctl: { minHeight: 50, minWidth: 56, borderRadius: 14, borderWidth: 1, borderColor: c.line, backgroundColor: c.card, alignItems: 'center',
+    justifyContent: 'center' },
+  ctlWide: { flex: 1, backgroundColor: c.accent, borderColor: c.accent },
+  ctlText: { fontFamily: F.sans, fontSize: 26, color: c.text },
+  ctlTextWide: { fontSize: 17, fontWeight: '600', color: c.accentText },
+}));

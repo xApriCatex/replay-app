@@ -1,35 +1,37 @@
 import { Platform, useColorScheme } from 'react-native';
 
-// Ledger paper: warm off-white page, ink text, one deep green for money in. Dark follows the phone's setting.
-// Money in is green AND carries a "+"; money out is plain ink with a "−", so colour is never the only signal.
+// Writing paper: warm off-white page, near-black ink, one ink-blue for actions. Deleted words fade in a dried-ink
+// red-brown, always drawn struck through as well, so colour is never the only signal. Dark follows the phone.
 export const LIGHT = {
-  bg: '#f5f2ea',
-  card: '#fffdf7',
-  cardHigh: '#ece7dc',
-  line: '#ded7c8',
-  text: '#1e2125',
-  muted: '#585d65', // 6.0:1 on bg
-  faint: '#8a8f96',
-  accent: '#1f4d3f',
-  accentText: '#f7f4ec',
-  income: '#1b6448', // 6.3:1 on bg
-  link: '#1f4d3f',
+  bg: '#f4f1ec',
+  card: '#fbf9f5',
+  cardHigh: '#ebe6de',
+  line: '#dcd5ca',
+  text: '#1f1d1a',
+  muted: '#5c5750', // 6.4:1 on bg
+  faint: '#8d877e',
+  accent: '#2f3b52',
+  accentText: '#f6f3ee',
+  ghost: '#9a4a3c', // deleted words while they fade
+  mark: '#a86a1c', // pause and rewrite marks on the finished text
+  link: '#2f3b52',
   danger: '#a3402f',
   scheme: 'light' as 'light' | 'dark',
 };
 
 export const DARK: typeof LIGHT = {
-  bg: '#141618',
-  card: '#1c1f22',
-  cardHigh: '#272b2f',
-  line: '#30353a',
-  text: '#ece8df',
-  muted: '#a4a8ae',
-  faint: '#70757c',
-  accent: '#2d6855',
-  accentText: '#f2efe8',
-  income: '#8fcfae',
-  link: '#8fcfae',
+  bg: '#16161a',
+  card: '#1e1e23',
+  cardHigh: '#28282e',
+  line: '#34343b',
+  text: '#ebe7e0',
+  muted: '#a6a19a',
+  faint: '#75716b',
+  accent: '#9fb1d3',
+  accentText: '#16161a',
+  ghost: '#e0998a',
+  mark: '#e2b26a',
+  link: '#9fb1d3',
   danger: '#e39d8f',
   scheme: 'dark',
 };
@@ -62,7 +64,7 @@ export const F = {
   sans: Platform.select({ ios: 'system-ui', web: '-apple-system, "Segoe UI", Roboto, Arial, sans-serif', default: 'normal' }),
 };
 
-/** Fixed-width digits so amounts line up in columns. */
+/** Fixed-width digits so the replay clock does not jitter. */
 export const NUM = { fontVariant: ['tabular-nums' as const] };
 
 export const S = { xs: 4, s: 8, m: 16, l: 24, xl: 32 };

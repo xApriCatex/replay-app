@@ -7,9 +7,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { fmtMoney } from '@/lib/money';
-import { getData } from '@/lib/store';
-import { F, NUM, S, themed, useC } from '@/theme';
+import { getSetting } from '@/lib/journal';
+import { F, S, themed, useC } from '@/theme';
 
 /** True at the phone's accessibility text sizes (1 is the default; the largest is past 3). Side-by-side layouts stack when true. */
 export function useBigText() {
@@ -24,7 +23,9 @@ export const HEADING_MAX = 1.6;
 
 /** One short, consistent tap on save (switchable in Settings). */
 export function tap() {
-  if (Platform.OS !== 'web' && getData().settings.haptics) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  let on = true;
+  try { on = getSetting('haptics') !== '0'; } catch { /* journal not open yet */ }
+  if (Platform.OS !== 'web' && on) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 }
 
 export function Screen({ children, edges = ['top', 'left', 'right'], footer }: {
@@ -64,9 +65,9 @@ export function Card({ children, style }: { children: ReactNode; style?: ViewSty
   return <View style={[st.card, style]}>{children}</View>;
 }
 
-type BtnProps = { label: string; onPress: () => void; kind?: 'primary' | 'quiet' | 'danger'; big?: boolean; hint?: string; disabled?: boolean };
+type BtnProps = { label: string; onPress: () => void; kind?: 'primary' | 'quiet' | 'danger'; big?: boolean; hint?: string; disabled?: boolean; testID?: string };
 
-export function Button({ label, onPress, kind = 'primary', big, hint, disabled }: BtnProps) {
+export function Button({ label, onPress, kind = 'primary', big, hint, disabled, testID }: BtnProps) {
   const st = useSt();
   const c = useC();
   const last = useRef(0);
@@ -82,6 +83,7 @@ export function Button({ label, onPress, kind = 'primary', big, hint, disabled }
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={hint}
+      testID={testID}
       accessibilityState={{ disabled: !!disabled }} aria-disabled={!!disabled}
       disabled={!!disabled} // the web build ignores accessibilityState: aria-disabled is what it reads
       style={({ pressed }) => [st.btn, big && st.btnBig, kind === 'primary' ? st.btnPrimary : st.btnQuiet, (pressed || disabled) && { opacity: disabled ? 0.45 : 0.75 }]}>
@@ -111,7 +113,7 @@ export function Chips({ children }: { children: ReactNode }) {
   return <View style={st.chips}>{children}</View>;
 }
 
-/** Two or three choices side by side (Money out / Money in). Stacks at large text sizes. */
+/** Two or three choices side by side . Stacks at large text sizes. */
 export function Segmented<T extends string>({ options, value, onChange }: { options: [T, string][]; value: T; onChange: (v: T) => void }) {
   const st = useSt();
   const big = useBigText();
@@ -123,20 +125,6 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
           <Text style={[st.segText, v === value && st.segTextOn]}>{label}</Text>
         </Pressable>
       ))}
-    </View>
-  );
-}
-
-/** A label with an amount on the right, in fixed-width digits. */
-export function MoneyLine({ label, pence, sign, strong }: { label: string; pence: number; sign?: 'in' | 'out'; strong?: boolean }) {
-  const st = useSt();
-  const c = useC();
-  const big = useBigText();
-  const text = !pence || !sign ? fmtMoney(pence) : (sign === 'in' ? '+' : '−') + fmtMoney(pence);
-  return (
-    <View style={[st.moneyLine, big && { flexDirection: 'column', alignItems: 'flex-start', gap: 0 }]} accessible accessibilityLabel={`${label}: ${text}`}>
-      <Text style={[st.moneyLabel, strong && { color: c.text, fontWeight: '600' }]}>{label}</Text>
-      <Text style={[st.moneyValue, strong && { fontWeight: '700' }, sign === 'in' && pence > 0 && { color: c.income }]}>{text}</Text>
     </View>
   );
 }
@@ -203,9 +191,6 @@ export const useSt = themed(c => StyleSheet.create({
   segOn: { backgroundColor: c.card, borderWidth: 1, borderColor: c.line },
   segText: { fontFamily: F.sans, fontSize: 16, lineHeight: 21, fontWeight: '600', color: c.muted, textAlign: 'center' },
   segTextOn: { color: c.text },
-  moneyLine: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 },
-  moneyLabel: { fontFamily: F.sans, fontSize: 16, lineHeight: 22, color: c.muted, flexShrink: 1 },
-  moneyValue: { fontFamily: F.sans, fontSize: 17, lineHeight: 23, color: c.text, ...NUM },
   group: { backgroundColor: c.card, borderRadius: 16, borderWidth: 1, borderColor: c.line, overflow: 'hidden' },
   row: { minHeight: 52, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: S.m,
     paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line },

@@ -8,8 +8,8 @@ export default function NotFound() {
     <Screen edges={['top', 'left', 'right', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
       <Title>Page not found</Title>
-      <Body>That link doesn&apos;t go anywhere in Replay. Your records are safe.</Body>
-      <Button label="Go to the Quarter screen" onPress={() => router.replace('/')} />
+      <Body>That link doesn&apos;t go anywhere in Replay. Your entries are safe.</Body>
+      <Button label="Go to the journal" onPress={() => router.replace('/')} />
     </Screen>
   );
 }
