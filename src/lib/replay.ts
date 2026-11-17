@@ -67,7 +67,8 @@ export class Timeline {
     if (expectedFinal !== undefined && text !== expectedFinal) throw new Error('history does not rebuild the saved text');
     this.final = text;
     this.playT = playT;
-    this.duration = edits.length ? play + 400 : 0;
+    // Long enough after the last edit for a final deletion to finish fading.
+    this.duration = edits.length ? play + Math.max(400, GHOST_MS) : 0;
     this.realDuration = edits.length ? edits[edits.length - 1].t - edits[0].t : 0;
     this.activeMs = active;
     this.sittings = edits.length ? sittings : 0;

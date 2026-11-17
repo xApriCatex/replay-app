@@ -1,9 +1,10 @@
 // Watching an entry being written again. Deleted words fade where they were, struck through (colour is never the only
 // signal); long pauses are shortened and named on screen; the slider shows where they fell. With Reduce Motion the
-// replay does not start by itself and nothing fades: each step is shown whole.
+// replay does not start by itself and nothing fades: each step is shown whole. With VoiceOver it does not start by
+// itself either, and opens on the finished text, to be stepped through. Leaving the app pauses it.
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, type LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, AppState, type LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Body, Chip, Chips, Muted, Screen } from '@/components/ui';
 import { getEntry, loadEdits } from '@/lib/journal';
@@ -25,17 +26,25 @@ export default function ReplayScreen() {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
   const [still, setStill] = useState(false);
+  // Set while stepping: exactly how many edits are shown, so edits that share a moment are each a step of their own.
+  const [step, setStep] = useState<number | null>(null);
   const msRef = useRef(0);
   useEffect(() => { msRef.current = ms; }, [ms]);
 
   useEffect(() => {
     let live = true;
-    AccessibilityInfo.isReduceMotionEnabled().then(r => {
+    Promise.all([AccessibilityInfo.isReduceMotionEnabled(), AccessibilityInfo.isScreenReaderEnabled()]).then(([r, sr]) => {
       if (!live) return;
       setStill(r);
-      if (!r) setPlaying(true);
-    }).catch(() => setPlaying(true));
+      if (sr && tl) { setStep(tl.length); setMs(tl.duration); } else if (!r) setPlaying(true);
+    }).catch(() => { if (live) setPlaying(true); });
     return () => { live = false; };
+  }, [tl]);
+
+  // Pause when the app goes to the background, so it does not jump ahead on return.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', s => { if (s !== 'active') setPlaying(false); });
+    return () => sub.remove();
   }, []);
 
   useEffect(() => {
@@ -44,7 +53,8 @@ export default function ReplayScreen() {
     let raf = 0;
     const tick = () => {
       const now = Date.now();
-      const next = Math.min(tl.duration, msRef.current + (now - last) * speed);
+      // At most a quarter second per frame: a stalled frame never skips the writing ahead.
+      const next = Math.min(tl.duration, msRef.current + Math.min(250, Math.max(0, now - last)) * speed);
       last = now;
       msRef.current = next;
       setMs(next);
@@ -57,19 +67,21 @@ export default function ReplayScreen() {
 
   if (!tl) return <Screen><Body>This entry has no writing history to replay.</Body></Screen>;
 
-  const f = tl.frame(ms);
+  const f = step === null ? tl.frame(ms) : tl.frame(ms, step);
   const banner = tl.bannerAt(ms);
   const atEnd = ms >= tl.duration;
 
   const goTo = (n: number) => {
     n = Math.max(0, Math.min(tl.length, n));
     setPlaying(false);
-    // Land just after edit n, before any of its deleted words have faded.
-    setMs(n === 0 ? 0 : tl.timeOf(n) + 1);
+    // Land on edit n itself, before any of its deleted words have faded.
+    setStep(n);
+    setMs(tl.timeOf(n));
     if (n > 0) AccessibilityInfo.announceForAccessibility(describe(tl, n - 1));
   };
   const toggle = () => {
     if (!playing && atEnd) setMs(0);
+    setStep(null);
     setPlaying(p => !p);
   };
 
@@ -83,7 +95,7 @@ export default function ReplayScreen() {
       <Text style={st.banner} accessibilityLiveRegion="polite" testID="replay-banner">
         {banner ? (banner.kind === 'sitting' ? `Later, after ${span(banner.real)}` : `Paused ${span(banner.real)}`) : ' '}
       </Text>
-      <Scrubber tl={tl} ms={ms} onSeek={m => { setPlaying(false); setMs(m); }} onStep={d => goTo(f.n + d)} />
+      <Scrubber tl={tl} ms={ms} onSeek={m => { setPlaying(false); setStep(null); setMs(m); }} onStep={d => goTo(f.n + d)} />
       <View style={st.clockRow}>
         <Text style={st.clock} testID="replay-clock">{clock(ms)} / {clock(tl.duration)}</Text>
         <Muted>Written over {span(tl.realDuration)}{tl.sittings > 1 ? `, ${tl.sittings} sittings` : ''}</Muted>

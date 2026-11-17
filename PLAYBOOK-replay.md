@@ -206,3 +206,21 @@ reason logged.
 Sources: jsomers.net "How I reverse engineered Google Docs" (Draftback); App Store listings for Inkproof, Capture
 AI and ClickClack; github.com/jshafto/poemlapse; Apple developer forums threads 808915, 649121 and 116112 on
 UITextView change tracking; React Native TextInput docs (`onChangeText`, `onSelectionChange`).
+
+## Prototype status (2026-11-17)
+
+Built: write, entry, replay, consent, settings; recorder, replay engine and journal storage with unit tests (59 pass,
+including a real SQLite file read back after forget). Robot run: nine Maestro flows plus direct checks of the
+journal file after each (`e2e/run.sh`, `e2e/check_db.py`).
+
+Deviations from this playbook, on purpose:
+- Deleted words are drawn inline, struck through and fading, not outside the text layout. Lines can shift as a
+  ghost fades. Chosen because a separate layer cannot place the ghost reliably over React Native text; the outside
+  judge decides on the recording whether the shift reads as wrong. If it does, the ghost moves to a fixed-height
+  overlay line under the text.
+- The icon in `assets/images/` is Quarterbook's, a placeholder. Replay's own icon must replace it before any build
+  leaves the simulator.
+
+Robot plan items not yet in the flows (added after the first green run): real key taps and Delete instead of
+`inputText`, a keyboard suggestion, select-and-type-over, paste through iOS's own menu, 4x playback, a long entry,
+background-then-kill mid-entry, clock moved forward for a sitting marker, and a check of the text at each burst.

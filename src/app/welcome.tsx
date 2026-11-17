@@ -16,7 +16,7 @@ export default function Welcome() {
       <Card>
         <H2>What writing history keeps</H2>
         <Body>While it is on, Replay saves every change you make as you type: the pauses, the words you delete, the sentences you rewrite. You can watch an entry being written again, at your own pace.</Body>
-        <Body>It stays on this phone. Nothing is sent anywhere.</Body>
+        <Body>Replay sends nothing anywhere. Like other apps&apos; data, the journal is included in your iPhone backups (iCloud or a computer), if you make them.</Body>
         <Body>You can see when it is on (the &quot;History on&quot; mark), turn it off for any entry, or forget an entry&apos;s history at any time and keep only the text.</Body>
       </Card>
       <Button label="Keep my writing history" onPress={() => pick('always')} big testID="consent-always"

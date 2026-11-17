@@ -1,7 +1,8 @@
 // The journal on the phone: entries, their edit history and the few settings. One SQLite file, written straight away
 // on every change (inside one transaction with the entry's text), so nothing that reached the screen is lost if the
-// app is closed or killed. Deleted history is overwritten on disk (secure_delete) and the write-ahead log is emptied,
-// so "forget" leaves nothing the app can read back. The file itself is locked whenever the phone is locked
+// app is closed or killed. Deleted history and overwritten text are zeroed on disk (secure_delete), and the journal
+// uses a rollback file that is removed after every save rather than a write-ahead log (which would keep old pages,
+// including words deleted from text-only entries, until a checkpoint), so "forget" leaves nothing the app can read back. The file itself is locked whenever the phone is locked
 // (app.json: default data protection Complete).
 import type { Edit } from './edits';
 
@@ -33,7 +34,7 @@ let db: Db | undefined;
 export function openDb(d: Db) {
   db = d;
   d.execSync(`
-    PRAGMA journal_mode = WAL;
+    PRAGMA journal_mode = DELETE;
     PRAGMA secure_delete = ON;
     CREATE TABLE IF NOT EXISTS entries (
       id TEXT PRIMARY KEY, created INTEGER NOT NULL, updated INTEGER NOT NULL, text TEXT NOT NULL,
@@ -122,7 +123,7 @@ export function deleteEntry(id: string) {
   scrub();
 }
 
-/** Empties the write-ahead log so deleted pages are not left in it. */
+/** Belt and braces: if the file was ever left in write-ahead mode (an older build), empty that log too. */
 function scrub() {
   D().execSync('PRAGMA wal_checkpoint(TRUNCATE);');
 }

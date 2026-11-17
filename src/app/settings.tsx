@@ -38,7 +38,8 @@ export default function Settings() {
         <SwitchRow label="Tap feedback" value={haptics} onChange={v => { if (attempt(() => setSetting('haptics', v ? '1' : '0'))) setHaptics(v); }} />
       </Group>
       <H2>Your data</H2>
-      <Body>Everything stays on this phone, locked while the phone is locked. Replay has no account and sends nothing anywhere.</Body>
+      <Body>Everything is kept on this phone, locked while the phone is locked. Replay has no account and sends nothing anywhere.</Body>
+      <Body>Like other apps&apos; data, the journal is included in your iPhone backups (iCloud or a computer), if you make them. Forgetting or deleting here cannot reach a backup that was already made.</Body>
       <Group>
         <Row label="Forget all writing history" onPress={forgetAll} hint="Keeps the text of every entry" />
         <Row label="Delete everything" onPress={deleteAll} danger />

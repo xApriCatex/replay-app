@@ -75,8 +75,11 @@ test('forget keeps the text and leaves no deleted words in the files on disk', (
   const { d, f } = fresh();
   const id = createEntry(true);
   const r = new Recorder('');
-  type(id, r, 'I am zanzibarquux');
-  backspace(id, r, 'zanzibarquux'.length);
+  type(id, r, 'I am ');
+  // Pasted in and cut out whole, so the deleted word sits in the history in one piece and can be searched for.
+  const paste = (next: string) => { const e = r.change(next); if (e) recordEdit(id, e, next); };
+  paste('I am zanzibarquux');
+  paste('I am ');
   type(id, r, 'fine');
   const onDisk = () => readdirSync(dir).filter(x => x.startsWith(f.split(/[\\/]/).pop()!))
     .map(x => readFileSync(join(dir, x)).toString('latin1')).join('');
@@ -84,7 +87,22 @@ test('forget keeps the text and leaves no deleted words in the files on disk', (
   forgetHistory(id);
   expect(getEntry(id)).toMatchObject({ text: 'I am fine', history: 0, edits: 0 });
   expect(loadEdits(id)).toEqual([]);
-  d.execSync('PRAGMA wal_checkpoint(TRUNCATE);');
+  expect(onDisk()).not.toContain('zanzibar');
+  expect(onDisk()).not.toContain('quux');
+  d.close();
+});
+
+test('a text-only entry leaves no deleted words in the files on disk, even while the app is open', () => {
+  const { f } = fresh();
+  const id = createEntry(false);
+  const r = new Recorder('');
+  type(id, r, 'I am zanzibarquux');
+  backspace(id, r, 'zanzibarquux'.length);
+  type(id, r, 'fine');
+  const onDisk = () => readdirSync(dir).filter(x => x.startsWith(f.split(/[\\/]/).pop()!))
+    .map(x => readFileSync(join(dir, x)).toString('latin1')).join('');
+  expect(getEntry(id)).toMatchObject({ text: 'I am fine', history: 0, edits: 0 });
+  expect(onDisk()).toContain('I am fine');
   expect(onDisk()).not.toContain('zanzibar');
   expect(onDisk()).not.toContain('quux');
 });
