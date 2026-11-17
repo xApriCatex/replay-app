@@ -1,7 +1,7 @@
 // Writing one entry. The text box is left to the keyboard (uncontrolled), so autocorrect, suggestions, dictation,
 // paste and undo all work as they do everywhere on the phone; every change it reports is turned into one edit and
 // saved straight away, together with the new text (lib/writer.ts: a failed save is kept and retried in order).
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,7 +11,7 @@ import { confirm, notify } from '@/components/confirm';
 import { Body } from '@/components/ui';
 import { Recorder } from '@/lib/edits';
 import { dropIfEmpty, forgetHistory, getEntry, recordEdit, startHistory } from '@/lib/journal';
-import { Writer } from '@/lib/writer';
+import { SAME_CHANGE_MS, Writer } from '@/lib/writer';
 import { F, S, themed, useC } from '@/theme';
 
 export default function Write() {
@@ -27,27 +27,42 @@ export default function Write() {
   });
   const [history, setHistory] = useState(!!entry?.history);
   const [empty, setEmpty] = useState(!entry?.text);
-  const [unsaved, setUnsaved] = useState(false);
+  const [unsaved, setUnsaved] = useState(false); // a save failed and is waiting to be tried again
+  const [dirty, setDirty] = useState(false); // anything on screen not yet in the journal
+  const [exit, setExit] = useState<null | (() => void)>(null);
   const failing = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  /** Records what is waiting and saves it. Says so once when saving starts failing; true when everything is saved. */
-  const commit = useCallback(() => {
+  /**
+   * Records what is waiting and saves it; `all` also takes a change still waiting for its cursor report. Says so once
+   * when saving starts failing, and keeps trying every few seconds until it works. True when everything is saved.
+   */
+  const commit = useCallback(function commit(all = false): boolean {
     clearTimeout(timer.current);
     timer.current = undefined;
-    const err = writer.commit();
+    const err = writer.commit(all);
     if (err && !failing.current) {
       notify("Couldn't save", `${(err as Error).message ?? err}. Your words are still on screen and are saved as soon as the phone lets Replay write again.`);
     }
     failing.current = !!err;
     setUnsaved(!!err);
-    return !err;
+    setDirty(writer.unsaved > 0);
+    if (writer.unsaved) timer.current = setTimeout(() => commit(), err ? 3000 : SAME_CHANGE_MS);
+    return !err && !writer.unsaved;
   }, [writer]);
+
+  // Back button, swipe back or Done: everything is saved first; if it cannot be, the user is asked before losing it.
+  const release = usePreventRemove(dirty && !exit, ({ repeat }) => {
+    if (commit(true)) { setExit(() => repeat); return; }
+    void confirm('Your last changes are not saved', 'Replay could not write them to the phone. If you leave now they are lost.',
+      'Leave without saving').then(ok => { if (ok) setExit(() => repeat); });
+  });
+  useEffect(() => { exit?.(); }, [exit]);
 
   // Leaving saves what is left; an entry opened and left without a word is not kept.
   useEffect(() => () => {
     clearTimeout(timer.current);
-    writer.commit();
+    writer.commit(true);
     dropIfEmpty(id);
   }, [id, writer]);
 
@@ -58,12 +73,13 @@ export default function Write() {
   const onChange = (next: string) => {
     writer.change(next);
     setEmpty(!next);
+    setDirty(true);
     // A moment later, so the cursor report for this change has arrived too, whichever order the phone sends them in.
-    if (!timer.current) timer.current = setTimeout(commit, 0);
+    if (!timer.current) timer.current = setTimeout(() => commit(), SAME_CHANGE_MS);
   };
 
   const toggle = async () => {
-    if (!commit()) return; // history starts or stops at the saved text, so the text must be saved first
+    if (!commit(true)) return; // history starts or stops at the saved text, so the text must be saved first
     if (history) {
       const ok = await confirm('Turn off history for this entry?',
         'The pauses and the words you deleted so far are forgotten now. Your text stays as it is.', 'Turn off and forget');
@@ -74,8 +90,9 @@ export default function Write() {
   };
 
   const done = async () => {
-    if (!commit() && !(await confirm('Your last changes are not saved',
+    if (!commit(true) && !(await confirm('Your last changes are not saved',
       'Replay could not write them to the phone. If you leave now they are lost.', 'Leave without saving'))) return;
+    release();
     if (empty) router.back(); else router.replace(`/entry/${id}`);
   };
 

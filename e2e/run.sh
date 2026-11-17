@@ -58,8 +58,20 @@ check() { # check <check_db.py arguments...>
   if [ -z "$FILE" ]; then echo "FAILED: no journal file in the app's data"; return 1; fi
   python3 "$HERE/check_db.py" "$FILE" "$@"
 }
-copy_db() { # copy_db [subfolder]: the journal files as they are now, for the judge to read afterwards
-  local FILE DEST="$OUT/${1:-}"; FILE="$(db)"; mkdir -p "$DEST"; [ -n "$FILE" ] && cp "$FILE"* "$DEST/" 2>/dev/null || true
+copy_db() { # copy_db [subfolder]: a consistent copy of the journal as it is now, for the judge to read afterwards
+  local FILE DEST="$OUT/${1:-}"; FILE="$(db)"; mkdir -p "$DEST"
+  if [ -z "$FILE" ]; then echo "SNAPSHOT FAILED (${1:-}): no journal file found"; return 1; fi
+  # SQLite's own backup, so the copy is whole even with the app open; then the copy must pass its own integrity check.
+  python3 - "$FILE" "$DEST/journal.db" <<'PY' || { echo "SNAPSHOT FAILED (${1:-})"; return 1; }
+import sqlite3, sys
+src = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+dst = sqlite3.connect(sys.argv[2])
+src.backup(dst)
+ok = dst.execute("pragma integrity_check").fetchone()[0]
+rows = dst.execute("select count(*) from entries").fetchone()[0]
+print(f"snapshot {sys.argv[2]}: integrity {ok}, {rows} entries")
+sys.exit(0 if ok == "ok" else 1)
+PY
 }
 
 FAILED=0
@@ -98,7 +110,7 @@ for FLOW in "$HERE"/flows/*.yaml; do
       check deleted "sad" || FAILED=1
       # every step was recorded as it happened, not only the end: the word typed, the word gone, then the rest
       check states "I am sad" "I am " "I am fine. Then I slept." || FAILED=1
-      copy_db db-after-02
+      copy_db db-after-02 || FAILED=1
       # the long pause the robot took (over 10 s) is in the stored times
       check sql "select count(*) > 0 from edits e join edits f on f.entry = e.entry and f.seq = e.seq + 1 where f.t - e.t >= 10000" "1;" || FAILED=1 ;;
     03-*|04-*)
@@ -123,11 +135,11 @@ for FLOW in "$HERE"/flows/*.yaml; do
       check sql "select text from entries where text like 'Asked note%'" "Asked note, again.;" || FAILED=1
       check rebuild || FAILED=1
       check states "Asked note" "Asked note, again." || FAILED=1
-      copy_db db-after-08 ;;
+      copy_db db-after-08 || FAILED=1 ;;
     09-*)
       check sql "select (select count(*) from entries), (select count(*) from edits)" "0|0;" || FAILED=1
       check absent "Asked note" "Plain note" "slept" || FAILED=1
-      copy_db db-after-09 ;;
+      copy_db db-after-09 || FAILED=1 ;;
   esac
 done
 

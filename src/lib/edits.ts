@@ -142,8 +142,8 @@ export class Recorder {
   }
   get text() { return this.last; }
   /** Call on every change with the whole new text. Returns the edit, or null when nothing changed. */
-  change(next: string, caret?: number): Edit | null {
-    let t = this.now();
+  change(next: string, caret?: number, at?: number): Edit | null {
+    let t = at ?? this.now();
     if (t <= this.lastT) t = this.lastT + 0.001; // never two edits at the same moment, never backwards
     const e = diff(this.last, next, t, caret);
     if (!e) return null;
