@@ -37,7 +37,7 @@ name: Large text, and leaving the app mid-replay
 - evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 3000) {} return 0; })()}
 - copyTextFrom:
     id: "replay-clock"
-- evalScript: ${console.log('back from away: clock ' + output.c1 + ', 3 s later ' + maestro.copiedText)}
+- evalScript: ${console.log('back from away, clock ' + output.c1 + ', 3 s later ' + maestro.copiedText)}
 - assertTrue: ${maestro.copiedText == output.c1}
 - assertTrue: ${output.c1.split('/')[0].trim() != output.c1.split('/')[1].trim()}
 # Everything the reader needs is on screen at this size: the page, and the slider, clock and buttons below it.
