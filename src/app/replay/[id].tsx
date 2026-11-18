@@ -184,6 +184,9 @@ function Scrubber({ tl, ms, onSeek, onStep }: {
         seek(e.nativeEvent.locationX);
       }}
       onResponderMove={e => seek(e.nativeEvent.pageX - left.current)}
+      // Where the finger lifts is where the slider ends: moves arrive only now and then, so a quick swipe's last move
+      // can be well short of where it stopped (robot run 14: a swipe to the end stopped at 0:04 of 0:07).
+      onResponderRelease={e => seek(e.nativeEvent.pageX - left.current)}
       onResponderTerminationRequest={() => false}
       accessible
       accessibilityRole="adjustable"
