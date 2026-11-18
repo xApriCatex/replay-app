@@ -1,0 +1,52 @@
+# Robot run of the real Replay on a simulated iPhone, on Codemagic's free Mac minutes (500 a month on a personal
+# account; GitHub Actions is the paid overflow: .github/workflows/ios-simulator-test.yml runs the same steps).
+# Builds the app for the simulator and taps through the consent screen, writing with deletions and a long pause, the
+# replay, history off, forget and delete everything (e2e/). Start it from codemagic.io: Replay, Start new build.
+# Method: App Pipeline/PLAYBOOK-qa.md.
+workflows:
+  robot:
+    name: iOS robot run on a simulator
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      node: 22
+      java: 17
+      vars:
+        CI: "1"
+    # The built simulator app is kept between runs and used again only if it was built from the same app code, build
+    # recipe and Xcode (sim-app/KEY): a change to the flows alone does not compile again, and nothing older than the
+    # code under test is ever driven.
+    cache:
+      cache_paths:
+        - $CM_BUILD_DIR/sim-app
+    scripts:
+      - name: Build the app for the simulator (unless the kept one is current)
+        script: |
+          set -euo pipefail
+          KEY=$( { git ls-files -s src assets app.json package.json package-lock.json .npmrc tsconfig.json ci/build-sim.sh; xcodebuild -version; } | shasum -a 256 | cut -c1-16)
+          echo "app key $KEY"
+          if [ -f sim-app/KEY ] && [ "$(cat sim-app/KEY)" = "$KEY" ] && ls -d sim-app/*.app >/dev/null 2>&1; then
+            echo "Using the app built earlier from the same code:"; cat sim-app/BUILT-FROM.txt
+          else
+            echo "Kept app missing or out of date: building."
+            bash ci/build-sim.sh
+            echo "$KEY" > sim-app/KEY
+          fi
+      - name: Robot and picture tools
+        script: |
+          set -euo pipefail
+          export MAESTRO_VERSION=2.12.1
+          curl -fsSL "https://get.maestro.mobile.dev" | bash > /dev/null
+          python3 -m venv "$HOME/venv"
+          "$HOME/venv/bin/pip" install --quiet pillow
+          echo "PATH=$HOME/venv/bin:$HOME/.maestro/bin:$PATH" >> "$CM_ENV"
+      - name: Robot run
+        script: |
+          maestro --version
+          cat sim-app/BUILT-FROM.txt
+          APP=$(ls -d sim-app/*.app | head -1)
+          bash e2e/run.sh "$APP" e2e-out
+    artifacts:
+      - e2e-out/**
+      - /tmp/xcodebuild-sim.log
