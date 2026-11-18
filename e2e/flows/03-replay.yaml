@@ -15,8 +15,11 @@ name: The replay plays, pauses, steps and seeks
       id: "continue"
     timeout: 15000
 - startRecording: replay
+# Returns at once: by default a tap waits for the screen to settle, which while playing can be the whole playback (run 7).
 - tapOn:
     id: "watch"
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
 # It plays through the middle, not straight to the end: "I am " is on screen through the shortened long pause (3 s),
 # which a polling wait sees (Codex review of run 3).
 - extendedWaitUntil:
