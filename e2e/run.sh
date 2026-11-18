@@ -88,7 +88,7 @@ gone() { check absent --root "$(data_dir)" "$@"; }
 # missing, extra or unchecked fails the run (Codex review of run 3: a deleted flow used to vanish silently).
 FLOWS="01-consent 02-write 03-replay 04-marks-and-details 05a-history-kept 05b-history-off 05c-typed-while-off 06-forget
 07-ask-and-text-only 08-relaunch-and-continue 08b-save-fails 08c-save-recovers 08d-done-after-recovery 08e-half-save-fails
-09a-delete-one 09b-forget-all-cancel 09c-forget-all 09-delete-everything"
+08f-more-history 09a-delete-cancel 09a-delete-one 09b-forget-all-cancel 09c-forget-all 09-delete-everything"
 FAILED=0
 for X in "$HERE"/flows/*.yaml; do
   case " $(echo $FLOWS) " in *" $(basename "$X" .yaml) "*) ;; *) echo "FAILED: flow $(basename "$X") is not in the list in run.sh"; FAILED=1 ;; esac
@@ -254,24 +254,37 @@ PY
       inventory "All ok|0;$LATER|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
       check rebuild || FAILED=1
       check sql "select count(*) from sqlite_master where type = 'trigger'" "0;" || FAILED=1 ;;
+    08f-*)
+      # Two more entries that keep their history, each with a made-up word typed and deleted: so delete-one removes an
+      # entry that has history, and forget-all has three histories to forget, not one (Codex review 3).
+      inventory "All ok|0;$LATER|1;Asked plain|0;Doomed draft|1;$FIRST|0;Kept too|1;Plain note|0;" || FAILED=1
+      check rebuild || FAILED=1
+      check deleted "kwomblefy" || FAILED=1
+      check deleted "frazzmink" || FAILED=1
+      check dump "$OUT/before-delete-cancel.json" || FAILED=1 ;;
+    09a-delete-cancel)
+      # Checked before anything else is done: Cancel changed nothing at all, not one field of one entry or edit.
+      check same "$OUT/before-delete-cancel.json" || FAILED=1 ;;
     09a-*)
-      # Only "Asked plain" went; every other entry is still there under its id, and its words are nowhere.
-      inventory "All ok|0;$LATER|1;$FIRST|0;Plain note|0;" --gone "Asked plain" || FAILED=1
+      # Only "Doomed draft" went, history and all; every other entry is still there under its id, the other two
+      # histories are whole, and its words, the deleted one too, are nowhere.
+      inventory "All ok|0;$LATER|1;Asked plain|0;$FIRST|0;Kept too|1;Plain note|0;" --gone "Doomed draft" || FAILED=1
       check rebuild || FAILED=1
-      gone "Asked plain" || FAILED=1 ;;
+      check sql "select count(distinct entry) from edits" "2;" || FAILED=1
+      gone "Doomed draft" kwomblefy || FAILED=1
+      check dump "$OUT/before-forget-cancel.json" || FAILED=1 ;;
     09b-*)
-      # Cancel forgot nothing: the one kept history is all still there.
-      inventory "All ok|0;$LATER|1;$FIRST|0;Plain note|0;" || FAILED=1
-      check rebuild || FAILED=1
-      check sql "select count(*) > 10 from edits" "1;" || FAILED=1 ;;
+      # Cancel forgot nothing: every field of every entry and edit is exactly as before.
+      check same "$OUT/before-forget-cancel.json" || FAILED=1 ;;
     09c-*)
-      # Forget all: every text stays, no history at all, and the word deleted in 08 is nowhere.
-      inventory "All ok|0;$LATER|0;$FIRST|0;Plain note|0;" || FAILED=1
-      check sql "select count(*), (select sum(edits) from entries) from edits" "0|0;" || FAILED=1
-      gone xqzwvy || FAILED=1 ;;
+      # Forget all: every text stays, no history at all for either entry that had one, and the words deleted in 08
+      # and 08f are nowhere.
+      inventory "All ok|0;$LATER|0;Asked plain|0;$FIRST|0;Kept too|0;Plain note|0;" || FAILED=1
+      check sql "select count(*), (select sum(edits) from entries), (select count(*) from entries where base != '') from edits" "0|0|0;" || FAILED=1
+      gone xqzwvy frazzmink || FAILED=1 ;;
     09-*)
       check sql "select (select count(*) from entries), (select count(*) from edits)" "0|0;" || FAILED=1
-      gone "Asked note" "Plain note" "Saved later" "slept" "Asked plain" || FAILED=1
+      gone "Asked note" "Plain note" "Saved later" "slept" "Asked plain" "Kept too" || FAILED=1
       copy_db db-after-09 || FAILED=1 ;;
     *)
       echo "FAILED: $F has no stored-data check in run.sh"; FAILED=1 ;;
@@ -280,26 +293,18 @@ done
 N=$(echo $FLOWS | wc -w)
 if [ "$RAN" -ne "$N" ]; then echo "FAILED: $RAN of $N flows ran"; FAILED=1; fi
 
-xcrun simctl spawn "$UDID" log show --last 30m --style compact \
-  --predicate "processImagePath CONTAINS \"$NAME\"" > "$OUT/app.log" 2>/dev/null || true
+# The app's own log must never hold what was written (Codex reviews of run 3, 2 and 3): not the made-up words, not a
+# part of one, and not one key at a time. The scan proves itself on sample logs first; a log that could not be
+# collected, or is empty, proves nothing, so it fails.
+python3 "$HERE/scan_log.py" --selftest || FAILED=1
+if ! xcrun simctl spawn "$UDID" log show --last 30m --style compact     --predicate "processImagePath CONTAINS \"$NAME\"" > "$OUT/app.log" 2> "$OUT/app-log-errors.txt"; then
+  echo "FAILED: collecting the app's log failed: $(head -c 300 "$OUT/app-log-errors.txt")"; FAILED=1
+fi
 grep -n -i -E "fatal|exception|crash" "$OUT/app.log" | tail -40 || true
-# The app's own log must never hold what was written (Codex reviews of run 3 and 2): not the made-up words, and not
-# a part of one either, as a log of single keys or half-typed words would. An empty log proves nothing, so it fails.
 if [ ! -s "$OUT/app.log" ]; then
   echo "FAILED: the app's log could not be collected, so it cannot be checked for what was written"; FAILED=1
 else
-  LEAK=0
-  for W in glumvortex zanzibarquux plughwompy qvxjkw wmbtfz xqzwvy "Saved later"; do
-    # the word itself and every 6-letter stretch of it (each long enough to be no accident)
-    # (a phrase of ordinary words is searched whole: "Saved " alone could be any program's log)
-    LAST=$(( ${#W} > 6 ? ${#W} - 6 : 0 )); case "$W" in *" "*) LAST=0 ;; esac
-    for i in $(seq 0 $LAST); do
-      [ "$LAST" -eq 0 ] && P="$W" || P="${W:$i:6}"
-      if grep -q -F "$P" "$OUT/app.log"; then echo "FAILED: the app's log holds \"$P\" (from \"$W\")"; LEAK=1; break; fi
-    done
-  done
-  [ $LEAK -eq 0 ] && echo "App log: $(wc -l < "$OUT/app.log") lines, none with the words written in the run or part of one (ok)"
-  [ $LEAK -eq 0 ] || FAILED=1
+  python3 "$HERE/scan_log.py" "$OUT/app.log" glumvortex zanzibarquux plughwompy qvxjkw wmbtfz xqzwvy kwomblefy frazzmink     "Saved later" || FAILED=1
 fi
 # Crash reports written since this run began (they can land a few seconds late).
 sleep 5

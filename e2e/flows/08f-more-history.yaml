@@ -1,0 +1,52 @@
+# Two more entries that keep their history, each with a made-up word typed and deleted (Codex review 3): 09a deletes
+# one of them, so deleting is tried on an entry that has a history, and forget-all then has two histories left to
+# forget, not one. Writing is still set to "Ask each time" (07).
+appId: app.replayjournal
+name: Two more entries with history
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn:
+    id: "new-entry"
+- extendedWaitUntil:
+    visible: "Keep the writing history for this entry\\?"
+    timeout: 10000
+- tapOn:
+    id: "ask-keep"
+- extendedWaitUntil:
+    visible: "History on"
+    timeout: 15000
+- inputText: "Doomed draft kwomblefy"
+- eraseText: 10
+- tapOn:
+    id: "done"
+- extendedWaitUntil:
+    visible: "Watch how you wrote this"
+    timeout: 15000
+- assertVisible: "Doomed draft"
+- stopApp
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn:
+    id: "new-entry"
+- extendedWaitUntil:
+    visible: "Keep the writing history for this entry\\?"
+    timeout: 10000
+- tapOn:
+    id: "ask-keep"
+- extendedWaitUntil:
+    visible: "History on"
+    timeout: 15000
+- inputText: "Kept too frazzmink"
+- eraseText: 10
+- tapOn:
+    id: "done"
+- extendedWaitUntil:
+    visible: "Watch how you wrote this"
+    timeout: 15000
+- assertVisible: "Kept too"
+- stopApp

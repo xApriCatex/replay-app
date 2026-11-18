@@ -1,13 +1,18 @@
-# Deleting one entry: Cancel keeps it; Delete removes that one and no other (Codex review 2). run.sh checks every
-# other entry is still there under the same id and text, and the deleted one's words are nowhere in the app's data.
+# Deleting one entry that keeps a history: Delete removes that one, history and all, and no other (Codex reviews 2
+# and 3). run.sh checks every other entry is still there under the same id and text, the other histories are whole,
+# and the deleted one's words, its deleted word too, are nowhere in the app's data. Its Cancel is tried in 09a-cancel.
 appId: app.replayjournal
-name: Delete one entry, after a Cancel
+name: Delete one entry with its history
 ---
 - runFlow: ../sub/launch.yaml
 - extendedWaitUntil:
     visible: "New entry"
     timeout: 60000
-- tapOn: ".*Asked plain.*"
+- scrollUntilVisible:
+    element: ".*Doomed draft.*"
+    direction: DOWN
+    timeout: 15000
+- tapOn: ".*Doomed draft.*"
 - scrollUntilVisible:
     element:
       id: "delete"
@@ -19,23 +24,12 @@ name: Delete one entry, after a Cancel
     visible: "The text and its history are removed from this phone for good\\."
     timeout: 15000
 - tapOn:
-    text: "Cancel"
-    below: "The text and its history are removed from this phone for good\\."
-- extendedWaitUntil:
-    notVisible: "The text and its history are removed from this phone for good\\."
-    timeout: 10000
-- assertVisible: "Asked plain"
-- tapOn:
-    id: "delete"
-- extendedWaitUntil:
-    visible: "The text and its history are removed from this phone for good\\."
-    timeout: 15000
-- tapOn:
     text: "Delete"
     below: "The text and its history are removed from this phone for good\\."
 - extendedWaitUntil:
     visible: "New entry"
     timeout: 15000
-- assertNotVisible: ".*Asked plain.*"
-- assertVisible: ".*Plain note.*"
+- assertNotVisible: ".*Doomed draft.*"
+- assertVisible: ".*Kept too.*"
 - takeScreenshot: 16-one-deleted
+- stopApp

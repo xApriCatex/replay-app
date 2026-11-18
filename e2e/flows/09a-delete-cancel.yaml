@@ -1,0 +1,33 @@
+# Deleting one entry, then Cancel: the entry stays. The app is closed straight after, so run.sh reads storage before
+# anything else happens and checks every field of every entry and edit is exactly as before (Codex review 3: a Cancel
+# that deletes but leaves the screen showing the entry used to pass).
+appId: app.replayjournal
+name: Delete one entry, cancelled
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- scrollUntilVisible:
+    element: ".*Doomed draft.*"
+    direction: DOWN
+    timeout: 15000
+- tapOn: ".*Doomed draft.*"
+- scrollUntilVisible:
+    element:
+      id: "delete"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: "delete"
+- extendedWaitUntil:
+    visible: "The text and its history are removed from this phone for good\\."
+    timeout: 15000
+- tapOn:
+    text: "Cancel"
+    below: "The text and its history are removed from this phone for good\\."
+- extendedWaitUntil:
+    notVisible: "The text and its history are removed from this phone for good\\."
+    timeout: 10000
+- assertVisible: "Doomed draft"
+- stopApp

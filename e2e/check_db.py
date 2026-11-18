@@ -204,6 +204,30 @@ def main():
         print(f'Database: all {len(before) - len(may_go)} earlier entries still here under the same ids, creation times '
               f'and text; {len(now)} now (ok)')
         return 0
+    if cmd in ('dump', 'same'):
+        # dump <file>: every entry's every field and every stored edit, as they are now. same <file>: all of it is
+        # still exactly so (after a Cancel nothing at all may have changed, not only the counts: Codex review 3).
+        rows = {'entries': [list(r) for r in con.execute('select * from entries order by id')],
+                'edits': [list(r) for r in con.execute('select * from edits order by entry, seq')]}
+        f = Path(args[0])
+        if cmd == 'dump':
+            f.write_text(json.dumps(rows))
+            print(f'Database: kept {len(rows["entries"])} entries and {len(rows["edits"])} edits to compare with later')
+            return 0
+        before = json.loads(f.read_text())
+        bad = []
+        for table in ('entries', 'edits'):
+            a, b = [json.dumps(r) for r in before[table]], [json.dumps(r) for r in rows[table]]
+            gone, new = [r for r in a if r not in b], [r for r in b if r not in a]
+            if gone or new:
+                bad.append(f'{table}: {len(gone)} rows changed or gone, {len(new)} new or changed'
+                           + (f' (first gone: {gone[0][:120]})' if gone else ''))
+        if bad:
+            print('FAILED: the journal changed: ' + '; '.join(bad))
+            return 1
+        print(f'Database: every field of all {len(rows["entries"])} entries and all {len(rows["edits"])} edits '
+              'is exactly as before (ok)')
+        return 0
     if cmd == 'block':
         # block on|entry|off: "on" makes the journal refuse new history, the way a full or failing disk would; "entry"
         # lets the history row in but refuses the entry's own update after it (and every text-only save), so only a
