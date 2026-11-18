@@ -114,8 +114,24 @@ def main():
         return 1
     if cmd == 'deleted':
         word = args[0]
-        rm = ''.join(r[0] for r in con.execute('select rm from edits order by entry, seq'))
-        ok = word in rm
+        # A word deleted key by key is several edits: backspaces remove its letters last first, forward deletes first
+        # first. Joins each unbroken run of deletions back into the stretch of text it removed.
+        runs, run, start, entry = [], '', None, None
+        for e, at, rm, ins in con.execute('select entry, at, rm, ins from edits order by entry, seq'):
+            pure = bool(rm) and not ins
+            joined = pure and e == entry and start is not None
+            if joined and at + len(u16(rm)) // 2 == start:
+                run, start = rm + run, at  # backspace: the letter before the last one removed
+            elif joined and at == start:
+                run += rm  # forward delete: the letter after
+            else:
+                runs.append(run)
+                run, start = (rm, at) if pure else ('', None)
+                if not pure:
+                    runs.append(rm)  # a replacement removes its stretch in one edit
+            entry = e
+        runs.append(run)
+        ok = any(word in r for r in runs)
         print(f'Database: "{word}" was deleted along the way and kept in the history' + (' (ok)' if ok else ': FAILED, not found'))
         return 0 if ok else 1
     if cmd == 'absent':
