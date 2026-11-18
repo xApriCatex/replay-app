@@ -95,8 +95,9 @@ def walk(n):
     a = n.get("attributes", {})
     for k in ("text", "accessibilityText", "hintText"):
         v = (a.get(k) or "").strip()
-        if v and v not in seen:
-            seen.append(v)
+        # Same words in two places (a row and an alert button) are both listed.
+        if v and (v, a.get("bounds")) not in seen:
+            seen.append((v, a.get("bounds")))
             print("  " + v[:120] + "  [" + a.get("bounds", "") + "]")
     for c in n.get("children", []):
         walk(c)

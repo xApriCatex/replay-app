@@ -23,7 +23,7 @@ EXPECTED = ['01-consent', '02-empty-journal', '03-writing', '04-entry', '05-repl
 def ink(path):
     im = Image.open(path).convert('RGB')
     im.thumbnail((300, 650))
-    px = list(im.getdata())
+    px = list(getattr(im, "get_flattened_data", im.getdata)())
     bg = Counter(px).most_common(1)[0][0]
     far = sum(1 for p in px if abs(p[0] - bg[0]) + abs(p[1] - bg[1]) + abs(p[2] - bg[2]) > 60)
     return far / len(px)

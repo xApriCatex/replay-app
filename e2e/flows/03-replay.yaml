@@ -14,12 +14,6 @@ name: The replay plays, pauses and steps
 - startRecording: replay
 - tapOn:
     id: "watch"
-# Just after the deletion the text so far is back to "I am", and the long pause is named.
-- extendedWaitUntil:
-    visible: "Paused 1\\d s"
-    timeout: 30000
-- assertVisible: "Text so far: I am ?"
-- takeScreenshot: 05-replay-pause
 - extendedWaitUntil:
     visible: "Play again"
     timeout: 60000
@@ -37,6 +31,18 @@ name: The replay plays, pauses and steps
 - assertNotVisible: "Text so far: I am fine\\. Then I slept\\."
 - assertVisible: "Step \\d+ of \\d+\\..*"
 - takeScreenshot: 07-replay-step-back
+# Back to the long pause, one step at a time: the text is back to "I am" and the pause is named. Checked by stepping,
+# not while playing: the shortened pause is on screen for 1.5 s, which a robot on a slow Mac can miss (run 2).
+- repeat:
+    times: 40
+    while:
+      notVisible: "Paused 1\\d s"
+    commands:
+      - tapOn:
+          id: "step-back"
+- assertVisible: "Paused 1\\d s"
+- assertVisible: "Text so far: I am ?"
+- takeScreenshot: 05-replay-pause
 # A tap on the middle of the slider jumps there: part of the text, not all of it.
 - tapOn:
     id: "scrubber"

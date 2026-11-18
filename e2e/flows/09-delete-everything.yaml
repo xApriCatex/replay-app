@@ -16,9 +16,12 @@ name: Delete everything
 - extendedWaitUntil:
     visible: "All \\d+ entries and their history are removed from this phone for good\\."
     timeout: 15000
+# The alert's button, not the Settings row of the same name behind it: the row is below the message too (run 2
+# tapped it and the alert stayed open), but only the alert's button is also above the alert's Cancel.
 - tapOn:
     text: "Delete everything"
     below: "All \\d+ entries and their history are removed from this phone for good\\."
+    above: "Cancel"
 - extendedWaitUntil:
     visible: "Your entries will appear here\\."
     timeout: 30000
