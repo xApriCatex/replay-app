@@ -26,7 +26,11 @@ export default function Write() {
       { start: at, end: at });
   });
   const [history, setHistory] = useState(!!entry?.history);
-  const [empty, setEmpty] = useState(!entry?.text);
+  // The text box is held to this text. Left to itself (opened with a start text only), the box went back to that start
+  // text whenever the screen was redrawn, e.g. on turning history on, and the next key then deleted everything typed
+  // since opening (robot runs 16 and 17).
+  const [text, setText] = useState(entry?.text ?? '');
+  const empty = !text;
   const [unsaved, setUnsaved] = useState(false); // a save failed and is waiting to be tried again
   const [dirty, setDirty] = useState(false); // anything on screen not yet in the journal
   const [exit, setExit] = useState<null | (() => void)>(null);
@@ -73,7 +77,7 @@ export default function Write() {
   // The text box sends the new text and the cursor right after the change together; both are saved at once.
   const onChange = (next: string, sel?: Sel) => {
     const err = writer.change(next, sel);
-    setEmpty(!next);
+    setText(next);
     if (err || failing.current) report(err);
   };
 
@@ -117,7 +121,7 @@ export default function Write() {
         </View>
         <TextInput
           testID="editor"
-          defaultValue={entry.text}
+          value={text}
           onChange={ev => onChange(ev.nativeEvent.text, ev.nativeEvent.selection)}
           onSelectionChange={ev => writer.select(ev.nativeEvent.selection)}
           multiline

@@ -18,9 +18,10 @@ test.each(files.map(f => [path.relative(root, f), f]))('%s reads as YAML', (_nam
   expect(docs.length).toBe(2);
 });
 
-// On iOS the robot's eraseText removed more than asked: whole words, once the delete key sped up (run 16: 12 asked,
-// 20 gone; run 15: two in a row emptied the entry). Deletes are single Backspace presses. And its sideways swipe from
-// the slider stops at 90% of the screen, short of the end (run 16), so the slider is dragged by coordinates.
+// Robot deletes are single Backspace presses, so a delete removes exactly the keys asked and its count reads plainly
+// (run 16's over-delete was the app's editor losing words, APP-CHECKLIST 43au, but eraseText's count was never sure).
+// And its sideways swipe from the slider stops at 90% of the screen, short of the end (run 16), so the slider is
+// dragged by coordinates.
 test.each(files.map(f => [path.relative(root, f), f]))('%s uses neither eraseText nor a direction swipe on the slider', (_name, f) => {
   const text = fs.readFileSync(f, 'utf8');
   expect(text).not.toMatch(/eraseText/);

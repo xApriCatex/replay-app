@@ -91,14 +91,14 @@ name: Speeds and the slider, measured
 - assertTrue: ${Math.abs(output.t20b.length - N20) <= 2}
 - assertTrue: ${output.s20b == output.s20 && output.t20b == output.t20}
 - assertNotVisible: "Play again"
-# Each speed plays from the start (Play again at the end starts at 0:00) for a measured real-time window. The robot can
-# only add time between the two taps, so the clock reads at least speed x window, less the second lost to whole
-# seconds and one more for the app's first frame; and at most speed x the time the whole command took, plus one. A
-# window whose taps ran more than 2.5 s over measures nothing, so it fails rather than passing loosely (a fixed
-# allowance, not a share: Codex re-judge 5). With 15, 15 and 12 s windows, even at the full allowance 1.5x fails 1x
-# and 2x, 3x fails 2x and 4x, and 6x fails 4x, and 4x stays well short of the 91 s end. The text shown must then be
-# exactly the keys the stored times put on the page by the paused clock: its length between the count at the start
-# and at the end of the clock's whole second (key i appears at LEAD_IN + i x SEED_STEP ms), and the seed's opening.
+# Each speed is measured while it plays, between two readings of the clock 14 s apart (10 s at 4x) by the robot's watch
+# (build 17: timing the taps that start and stop it also counted the robot's slow taps, about 3 s, as play time). Each
+# reading notes the time just before and just after it, so the real time between them is known to lie between the
+# inner and outer pair; the clock, in whole seconds, then moved by speed x that, give or take one. A reading that took
+# over 2 s measures nothing, so it fails rather than passing loosely. Even at that limit 1.5x fails 1x and 2x, 3x fails
+# 2x and 4x, and 6x fails 4x, and 4x stays well short of the 91 s end. Paused, the text shown must be exactly the keys
+# the stored times put on the page by the clock: its length between the count at the start and at the end of the
+# clock's whole second (key i appears at LEAD_IN + i x SEED_STEP ms), and the seed's opening.
 - tapOn: "1×"
 # The robot's own sideways swipe from the slider stops at 10% and 90% of the screen, short of the track's ends
 # (run 16: step 44 of 44 at 0:09 of 0:10), so drags to an end run from the middle to past that end, on the
@@ -108,14 +108,33 @@ name: Speeds and the slider, measured
     end: "99%, 84%"
     duration: 800
 - assertVisible: "Play again"
-- evalScript: ${output.t0 = Date.now()}
 - tapOn:
     id: "play"
-    repeat: 2
-    delay: 15000
     waitToSettleTimeoutMs: 300
     retryTapIfNoChange: false
-- evalScript: ${output.took = Date.now() - output.t0}
+- extendedWaitUntil:
+    visible: "Pause"
+    timeout: 5000
+- evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 2000) {} return 0; })()}
+- evalScript: ${output.a0 = Date.now()}
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.a1 = Date.now()}
+- evalScript: ${output.c1 = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
+- evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 14000) {} return 0; })()}
+- evalScript: ${output.b0 = Date.now()}
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.b1 = Date.now()}
+- evalScript: ${output.c2 = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
+- evalScript: ${console.log('1× moved ' + (output.c2 - output.c1) + ' s between readings ' + (output.b0 - output.a1) + ' to ' + (output.b1 - output.a0) + ' ms apart')}
+- assertTrue: ${output.a1 - output.a0 <= 2000 && output.b1 - output.b0 <= 2000}
+- assertTrue: ${output.c2 - output.c1 <= 1 * (output.b1 - output.a0) / 1000 + 1}
+- assertTrue: ${output.c2 - output.c1 >= 1 * (output.b0 - output.a1) / 1000 - 1}
+- tapOn:
+    id: "play"
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
 - extendedWaitUntil:
     visible: "Play"
     timeout: 5000
@@ -123,16 +142,12 @@ name: Speeds and the slider, measured
 - copyTextFrom:
     id: "replay-clock"
 - evalScript: ${output.c = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
-- evalScript: ${console.log('1× played to ' + output.c + ' s in a 15000 ms window (the command took ' + output.took + ' ms)')}
-- assertTrue: ${output.took <= 15000 + 2500}
-- assertTrue: ${output.c >= Math.floor(1 * 15000 / 1000) - 2}
-- assertTrue: ${output.c <= 1 * output.took / 1000 + 1}
 - copyTextFrom:
     id: "replay-page"
 - evalScript: ${output.tx = maestro.copiedText.replace(/^Text so far:[ ]?/, '')}
 - evalScript: ${output.lo = Math.min(SEED_TEXT.length, Math.max(0, Math.floor((output.c * 1000 - LEAD_IN) / SEED_STEP) + 1))}
 - evalScript: ${output.hi = Math.min(SEED_TEXT.length, Math.max(0, Math.floor((output.c * 1000 + 999 - LEAD_IN) / SEED_STEP) + 1))}
-- evalScript: ${console.log('1x paused at ' + output.c + ' s shows ' + output.tx.length + ' keys, the stored times say ' + output.lo + ' to ' + output.hi)}
+- evalScript: ${console.log('1× paused at ' + output.c + ' s shows ' + output.tx.length + ' keys, the stored times say ' + output.lo + ' to ' + output.hi)}
 - assertTrue: ${output.tx.length >= output.lo && output.tx.length <= output.hi}
 - assertTrue: ${SEED_TEXT.indexOf(output.tx) == 0}
 - tapOn: "2×"
@@ -141,14 +156,33 @@ name: Speeds and the slider, measured
     end: "99%, 84%"
     duration: 800
 - assertVisible: "Play again"
-- evalScript: ${output.t0 = Date.now()}
 - tapOn:
     id: "play"
-    repeat: 2
-    delay: 15000
     waitToSettleTimeoutMs: 300
     retryTapIfNoChange: false
-- evalScript: ${output.took = Date.now() - output.t0}
+- extendedWaitUntil:
+    visible: "Pause"
+    timeout: 5000
+- evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 2000) {} return 0; })()}
+- evalScript: ${output.a0 = Date.now()}
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.a1 = Date.now()}
+- evalScript: ${output.c1 = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
+- evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 14000) {} return 0; })()}
+- evalScript: ${output.b0 = Date.now()}
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.b1 = Date.now()}
+- evalScript: ${output.c2 = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
+- evalScript: ${console.log('2× moved ' + (output.c2 - output.c1) + ' s between readings ' + (output.b0 - output.a1) + ' to ' + (output.b1 - output.a0) + ' ms apart')}
+- assertTrue: ${output.a1 - output.a0 <= 2000 && output.b1 - output.b0 <= 2000}
+- assertTrue: ${output.c2 - output.c1 <= 2 * (output.b1 - output.a0) / 1000 + 1}
+- assertTrue: ${output.c2 - output.c1 >= 2 * (output.b0 - output.a1) / 1000 - 1}
+- tapOn:
+    id: "play"
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
 - extendedWaitUntil:
     visible: "Play"
     timeout: 5000
@@ -156,16 +190,12 @@ name: Speeds and the slider, measured
 - copyTextFrom:
     id: "replay-clock"
 - evalScript: ${output.c = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
-- evalScript: ${console.log('2× played to ' + output.c + ' s in a 15000 ms window (the command took ' + output.took + ' ms)')}
-- assertTrue: ${output.took <= 15000 + 2500}
-- assertTrue: ${output.c >= Math.floor(2 * 15000 / 1000) - 2}
-- assertTrue: ${output.c <= 2 * output.took / 1000 + 1}
 - copyTextFrom:
     id: "replay-page"
 - evalScript: ${output.tx = maestro.copiedText.replace(/^Text so far:[ ]?/, '')}
 - evalScript: ${output.lo = Math.min(SEED_TEXT.length, Math.max(0, Math.floor((output.c * 1000 - LEAD_IN) / SEED_STEP) + 1))}
 - evalScript: ${output.hi = Math.min(SEED_TEXT.length, Math.max(0, Math.floor((output.c * 1000 + 999 - LEAD_IN) / SEED_STEP) + 1))}
-- evalScript: ${console.log('2x paused at ' + output.c + ' s shows ' + output.tx.length + ' keys, the stored times say ' + output.lo + ' to ' + output.hi)}
+- evalScript: ${console.log('2× paused at ' + output.c + ' s shows ' + output.tx.length + ' keys, the stored times say ' + output.lo + ' to ' + output.hi)}
 - assertTrue: ${output.tx.length >= output.lo && output.tx.length <= output.hi}
 - assertTrue: ${SEED_TEXT.indexOf(output.tx) == 0}
 - tapOn: "4×"
@@ -174,14 +204,33 @@ name: Speeds and the slider, measured
     end: "99%, 84%"
     duration: 800
 - assertVisible: "Play again"
-- evalScript: ${output.t0 = Date.now()}
 - tapOn:
     id: "play"
-    repeat: 2
-    delay: 12000
     waitToSettleTimeoutMs: 300
     retryTapIfNoChange: false
-- evalScript: ${output.took = Date.now() - output.t0}
+- extendedWaitUntil:
+    visible: "Pause"
+    timeout: 5000
+- evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 2000) {} return 0; })()}
+- evalScript: ${output.a0 = Date.now()}
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.a1 = Date.now()}
+- evalScript: ${output.c1 = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
+- evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 10000) {} return 0; })()}
+- evalScript: ${output.b0 = Date.now()}
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.b1 = Date.now()}
+- evalScript: ${output.c2 = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
+- evalScript: ${console.log('4× moved ' + (output.c2 - output.c1) + ' s between readings ' + (output.b0 - output.a1) + ' to ' + (output.b1 - output.a0) + ' ms apart')}
+- assertTrue: ${output.a1 - output.a0 <= 2000 && output.b1 - output.b0 <= 2000}
+- assertTrue: ${output.c2 - output.c1 <= 4 * (output.b1 - output.a0) / 1000 + 1}
+- assertTrue: ${output.c2 - output.c1 >= 4 * (output.b0 - output.a1) / 1000 - 1}
+- tapOn:
+    id: "play"
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
 - extendedWaitUntil:
     visible: "Play"
     timeout: 5000
@@ -189,16 +238,12 @@ name: Speeds and the slider, measured
 - copyTextFrom:
     id: "replay-clock"
 - evalScript: ${output.c = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
-- evalScript: ${console.log('4× played to ' + output.c + ' s in a 12000 ms window (the command took ' + output.took + ' ms)')}
-- assertTrue: ${output.took <= 12000 + 2500}
-- assertTrue: ${output.c >= Math.floor(4 * 12000 / 1000) - 2}
-- assertTrue: ${output.c <= 4 * output.took / 1000 + 1}
 - copyTextFrom:
     id: "replay-page"
 - evalScript: ${output.tx = maestro.copiedText.replace(/^Text so far:[ ]?/, '')}
 - evalScript: ${output.lo = Math.min(SEED_TEXT.length, Math.max(0, Math.floor((output.c * 1000 - LEAD_IN) / SEED_STEP) + 1))}
 - evalScript: ${output.hi = Math.min(SEED_TEXT.length, Math.max(0, Math.floor((output.c * 1000 + 999 - LEAD_IN) / SEED_STEP) + 1))}
-- evalScript: ${console.log('4x paused at ' + output.c + ' s shows ' + output.tx.length + ' keys, the stored times say ' + output.lo + ' to ' + output.hi)}
+- evalScript: ${console.log('4× paused at ' + output.c + ' s shows ' + output.tx.length + ' keys, the stored times say ' + output.lo + ' to ' + output.hi)}
 - assertTrue: ${output.tx.length >= output.lo && output.tx.length <= output.hi}
 - assertTrue: ${SEED_TEXT.indexOf(output.tx) == 0}
 - tapOn: "1×"
