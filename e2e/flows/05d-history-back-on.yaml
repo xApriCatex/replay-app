@@ -36,9 +36,12 @@ name: History back on
 - extendedWaitUntil:
     visible: "History on"
     timeout: 10000
-- tapOn:
+# Turning history on must leave the text as it was (if this fails, the app lost the word, not the robot).
+- copyTextFrom:
     id: "editor"
-    retryTapIfNoChange: false
+- assertTrue: ${maestro.copiedText == 'All ok offkept'}
+# No tap back into the editor: the switch is a plain button, so the editor keeps the keyboard and the cursor at the
+# end. A tap into the focused editor selected "offkept" and the typing replaced it (build 20: "All ok  zorbleplink").
 - inputText: " zorbleplink"
 - waitForAnimationToEnd
 - copyTextFrom:
