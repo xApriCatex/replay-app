@@ -3,6 +3,7 @@
 #   e2e/run.sh <path to the built .app> [output folder]
 # Needs: Xcode, Maestro on PATH, python3 with Pillow.
 set -uo pipefail
+RUN_STARTED="$(date '+%Y-%m-%d %H:%M:%S')"  # the app log is read from here, however long the run takes
 APP="$1"
 OUT="${2:-e2e-out}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -109,7 +110,6 @@ PAUSE_S=""
 # taps and clock readings cannot run it to the end before the pause: build 21 did at 180 keys), put straight into
 # the journal with the app
 # stopped (the app reads the journal afresh each time a screen opens), and taken out again after.
-RUN_STARTED="$(date '+%Y-%m-%d %H:%M:%S')"  # the app log is read from here (scan below)
 SEED_TEXT="$(python3 -c "print(('Steady seeded line, ' * 30)[:600])")"
 RAN=0
 for F in $FLOWS; do
