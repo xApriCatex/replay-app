@@ -156,6 +156,7 @@ function Ctl({ label, glyph, onPress, testID, wide }: { label: string; glyph: st
 function Scrubber({ tl, ms, onSeek, onStep }: { tl: Timeline; ms: number; onSeek: (ms: number) => void; onStep: (d: number) => void }) {
   const st = useSt();
   const w = useRef(1);
+  const left = useRef(0);
   const seek = (x: number) => onSeek(Math.max(0, Math.min(1, x / w.current)) * tl.duration);
   const frac = tl.duration ? ms / tl.duration : 0;
   return (
@@ -164,8 +165,10 @@ function Scrubber({ tl, ms, onSeek, onStep }: { tl: Timeline; ms: number; onSeek
       onLayout={(e: LayoutChangeEvent) => { w.current = Math.max(1, e.nativeEvent.layout.width); }}
       onStartShouldSetResponder={() => true}
       onMoveShouldSetResponder={() => true}
-      onResponderGrant={e => seek(e.nativeEvent.locationX)}
-      onResponderMove={e => seek(e.nativeEvent.locationX)}
+      // locationX is measured from whatever view is under the finger, so once a drag leaves the slider it is wrong
+      // (dragging past the end stopped short: robot run 11). The slider's own left edge is fixed at the first touch.
+      onResponderGrant={e => { left.current = e.nativeEvent.pageX - e.nativeEvent.locationX; seek(e.nativeEvent.locationX); }}
+      onResponderMove={e => seek(e.nativeEvent.pageX - left.current)}
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel="Position in the writing"

@@ -48,7 +48,7 @@ name: The replay plays, pauses, steps and seeks
     id: "step-forward"
 - assertVisible: "Text so far: I am fine\\. Then I slept\\."
 # The slider lands where it is touched, at several places and in both directions (Codex review 3: a slider sending
-# every tap to the middle and every drag to the start used to pass). The clock reads "0:04 / 0:09": a tap at 20%, 80%,
+# every tap to the middle and every drag to the start used to pass). The clock reads like "0:04 / 0:07": a tap at 20%, 80%,
 # 50% and 20% again of the slider's width must each land within a second of that share of the total; the text at 80%
 # differs from the text at 20%, and coming back to 20% shows exactly what was shown there before.
 - copyTextFrom:
@@ -113,42 +113,15 @@ name: The replay plays, pauses, steps and seeks
 - assertTrue: ${(parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1])) <= 1}
 - assertVisible: "Text so far: (empty|I.{0,3})"
 # Each speed plays from exactly the start (Play again at the end starts at 0:00) for a real-time window that should
-# cover 6 s of the replay: 6 s at 1x, 3 s at 2x, 1.5 s at 4x. The robot can only add time between the two taps, never
-# take it away, so the clock reads at least 6; the bands, in speed, are 1.0-1.3x, 2.0-2.7x and 4.0-6x, so no wrong
-# speed passes as another (Codex review 3: 2x and 4x both playing at 3x used to pass). The replay lasts 9 s, so even a
-# slow second tap at 4x stops before the end. The two taps are one command, so the gap between them is the delay
-# itself (runs 4-6); the time the whole command took is logged next to it.
+# cover 3 s of the replay: 3 s at 1x, 1.5 s at 2x, 0.75 s at 4x. The robot can only add time between the two taps,
+# never take it away, so the clock reads at least 3; the bands, in speed, are 1.0-1.33x, 2.0-2.67x and 4.0-6.7x, so no
+# wrong speed passes as another (Codex review 3: 2x and 4x both playing at 3x used to pass), and a speed too fast
+# reaches the end ("Play again"). The replay's length depends on how fast the robot typed (7 s in run 11, 9 s before),
+# so it must be at least 6 s for the 4x band to stay short of the end. The two taps are one command, so the gap
+# between them is the delay itself (runs 4-6); the time the whole command took is logged next to it.
+- assertTrue: ${output.total >= 6}
 # 1×
 - tapOn: "1×"
-- swipe:
-    from:
-      id: "scrubber"
-    direction: RIGHT
-    duration: 800
-- assertVisible: "Play again"
-- evalScript: ${output.t0 = Date.now()}
-- tapOn:
-    id: "play"
-    repeat: 2
-    delay: 6000
-    waitToSettleTimeoutMs: 300
-    retryTapIfNoChange: false
-- evalScript: ${output.took = Date.now() - output.t0}
-- extendedWaitUntil:
-    visible: "Play"
-    timeout: 5000
-- assertNotVisible: "Play again"
-- copyTextFrom:
-    id: "replay-clock"
-- evalScript: ${output.c1 = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
-- evalScript: ${console.log('1× played to ' + output.c1 + ' s in a 6000 ms window (command took ' + output.took + ' ms)')}
-- assertTrue: ${output.c1 >= 6 && output.c1 <= 7}
-# Stopped part-way: something is written, not everything.
-- assertVisible: "Text so far: I.*"
-- assertNotVisible: "Text so far: I am fine\\. Then I slept\\."
-- takeScreenshot: 05b-replay-middle
-# 2×
-- tapOn: "2×"
 - swipe:
     from:
       id: "scrubber"
@@ -169,11 +142,15 @@ name: The replay plays, pauses, steps and seeks
 - assertNotVisible: "Play again"
 - copyTextFrom:
     id: "replay-clock"
-- evalScript: ${output.c2 = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
-- evalScript: ${console.log('2× played to ' + output.c2 + ' s in a 3000 ms window (command took ' + output.took + ' ms)')}
-- assertTrue: ${output.c2 >= 6 && output.c2 <= 7}
-# 4×
-- tapOn: "4×"
+- evalScript: ${output.c1 = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
+- evalScript: ${console.log('1× played to ' + output.c1 + ' s in a 3000 ms window (command took ' + output.took + ' ms)')}
+- assertTrue: ${output.c1 >= 3 && output.c1 <= 4}
+# Stopped part-way: something is written, not everything.
+- assertVisible: "Text so far: I.*"
+- assertNotVisible: "Text so far: I am fine\\. Then I slept\\."
+- takeScreenshot: 05b-replay-middle
+# 2×
+- tapOn: "2×"
 - swipe:
     from:
       id: "scrubber"
@@ -194,9 +171,34 @@ name: The replay plays, pauses, steps and seeks
 - assertNotVisible: "Play again"
 - copyTextFrom:
     id: "replay-clock"
+- evalScript: ${output.c2 = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
+- evalScript: ${console.log('2× played to ' + output.c2 + ' s in a 1500 ms window (command took ' + output.took + ' ms)')}
+- assertTrue: ${output.c2 >= 3 && output.c2 <= 4}
+# 4×
+- tapOn: "4×"
+- swipe:
+    from:
+      id: "scrubber"
+    direction: RIGHT
+    duration: 800
+- assertVisible: "Play again"
+- evalScript: ${output.t0 = Date.now()}
+- tapOn:
+    id: "play"
+    repeat: 2
+    delay: 750
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
+- evalScript: ${output.took = Date.now() - output.t0}
+- extendedWaitUntil:
+    visible: "Play"
+    timeout: 5000
+- assertNotVisible: "Play again"
+- copyTextFrom:
+    id: "replay-clock"
 - evalScript: ${output.c4 = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
-- evalScript: ${console.log('4× played to ' + output.c4 + ' s in a 1500 ms window (command took ' + output.took + ' ms)')}
-- assertTrue: ${output.c4 >= 6 && output.c4 <= 8}
+- evalScript: ${console.log('4× played to ' + output.c4 + ' s in a 750 ms window (command took ' + output.took + ' ms)')}
+- assertTrue: ${output.c4 >= 3 && output.c4 <= 5}
 - tapOn: "1×"
 # Forward from the start to the long pause, one step at a time: the text is "I am" and the pause is named with the
 # length that was stored. Checked by stepping, not while playing: the banner shows for 1.5 s (run 2).
