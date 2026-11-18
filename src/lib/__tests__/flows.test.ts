@@ -28,6 +28,13 @@ test.each(files.map(f => [path.relative(root, f), f]))('%s uses neither eraseTex
   expect(text).not.toMatch(/from:\s*\n\s*id: "scrubber"\s*\n\s*direction:/);
 });
 
+// A tap the robot thinks changed nothing is tapped again, and two quick taps in a text box select the last word, so
+// the next typing replaced it (runs 16-18, flow 05d: "offkept" lost). Every tap into the editor taps once.
+test.each(files.map(f => [path.relative(root, f), f]))('%s taps into the editor only once', (_name, f) => {
+  const text = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+  const taps = text.match(/- tapOn:\n(?: {4}.*\n)*/g) ?? [];  for (const t of taps.filter(x => /id: "editor"/.test(x))) expect(t).toMatch(/retryTapIfNoChange: false/);
+});
+
 test('the reader catches the kind of slip that cost run 15', () => {
   expect(() => yaml.loadAll("a: b\n---\n- evalScript: ${console.log('away: clock ' + x)}\n")).toThrow();
 });

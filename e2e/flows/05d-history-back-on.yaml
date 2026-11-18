@@ -24,6 +24,7 @@ name: History back on
 - assertVisible: "History off"
 - tapOn:
     id: "editor"
+    retryTapIfNoChange: false
 - inputText: " offkept"
 - waitForAnimationToEnd
 - copyTextFrom:
@@ -37,7 +38,12 @@ name: History back on
     timeout: 10000
 - tapOn:
     id: "editor"
+    retryTapIfNoChange: false
 - inputText: " zorbleplink"
+- waitForAnimationToEnd
+- copyTextFrom:
+    id: "editor"
+- assertTrue: ${maestro.copiedText == 'All ok offkept zorbleplink'}
 - repeat:
     times: 12
     commands:
@@ -67,6 +73,7 @@ name: History back on
 - assertVisible: "History on"
 - tapOn:
     id: "editor"
+    retryTapIfNoChange: false
 - inputText: " plinkwort"
 - waitForAnimationToEnd
 - copyTextFrom:

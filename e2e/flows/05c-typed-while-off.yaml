@@ -5,6 +5,7 @@ name: Typed while history is off
 ---
 - tapOn:
     id: "editor"
+    retryTapIfNoChange: false
 - inputText: " plughwompy"
 - repeat:
     times: 11

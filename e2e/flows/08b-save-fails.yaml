@@ -28,6 +28,7 @@ name: A failed save is shown and nothing is lost
 - assertVisible: "Not saved yet"
 - tapOn:
     id: "editor"
+    retryTapIfNoChange: false
 - inputText: "Saved later."
 - tapOn:
     id: "done"
@@ -44,6 +45,7 @@ name: A failed save is shown and nothing is lost
 - assertVisible: "Not saved yet"
 - tapOn:
     id: "editor"
+    retryTapIfNoChange: false
 - inputText: " More."
 - waitForAnimationToEnd
 - takeScreenshot: 14-not-saved
