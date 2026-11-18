@@ -38,7 +38,10 @@ name: History back on
 - tapOn:
     id: "editor"
 - inputText: " zorbleplink"
-- eraseText: 12
+- repeat:
+    times: 12
+    commands:
+      - pressKey: Backspace
 - waitForAnimationToEnd
 - copyTextFrom:
     id: "editor"
@@ -70,9 +73,12 @@ name: History back on
     id: "editor"
 - evalScript: ${console.log('05d after the relaunch, text is [' + maestro.copiedText + ']')}
 - assertTrue: ${maestro.copiedText == 'All ok offkept plinkwort'}
-# One erase of both words: the robot's second erase in a row emptied the whole entry on run 15. The app still stores
-# each delete key as its own change, so the history passes "All ok offkept" on the way down.
-- eraseText: 18
+# Both words deleted one key at a time: the app stores each delete key as its own change, so the history passes
+# "All ok offkept" on the way down.
+- repeat:
+    times: 18
+    commands:
+      - pressKey: Backspace
 - waitForAnimationToEnd
 - copyTextFrom:
     id: "editor"

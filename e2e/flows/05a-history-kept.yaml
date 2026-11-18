@@ -15,7 +15,10 @@ name: A deleted word is kept while history is on
     timeout: 15000
 - assertVisible: "History on"
 - inputText: "All zanzibarquux"
-- eraseText: 12
+- repeat:
+    times: 12
+    commands:
+      - pressKey: Backspace
 - inputText: "ok"
 - waitForAnimationToEnd
 - stopApp

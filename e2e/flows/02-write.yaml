@@ -15,7 +15,10 @@ name: Writing records every change
     timeout: 15000
 - assertVisible: "History on"
 - inputText: "I am glumvortex"
-- eraseText: 10
+- repeat:
+    times: 10
+    commands:
+      - pressKey: Backspace
 # a pause of over 10 seconds, the kind the replay shortens and names
 - extendedWaitUntil:
     visible: "__never_on_screen__"

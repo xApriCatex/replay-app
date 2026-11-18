@@ -25,7 +25,10 @@ name: Carrying on after a restart
       id: "editor"
     timeout: 15000
 - inputText: ", again. xqzwvy"
-- eraseText: 7
+- repeat:
+    times: 7
+    commands:
+      - pressKey: Backspace
 - waitForAnimationToEnd
 - stopApp
 - runFlow: ../sub/launch.yaml

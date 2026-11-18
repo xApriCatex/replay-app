@@ -6,7 +6,10 @@ name: Typed while history is off
 - tapOn:
     id: "editor"
 - inputText: " plughwompy"
-- eraseText: 11
+- repeat:
+    times: 11
+    commands:
+      - pressKey: Backspace
 - waitForAnimationToEnd
 - takeScreenshot: 10-history-off
 - stopApp

@@ -19,7 +19,10 @@ name: Two more entries with history
     visible: "History on"
     timeout: 15000
 - inputText: "Doomed draft kwomblefy"
-- eraseText: 10
+- repeat:
+    times: 10
+    commands:
+      - pressKey: Backspace
 - tapOn:
     id: "done"
 - extendedWaitUntil:
@@ -42,7 +45,10 @@ name: Two more entries with history
     visible: "History on"
     timeout: 15000
 - inputText: "Kept too frazzmink"
-- eraseText: 10
+- repeat:
+    times: 10
+    commands:
+      - pressKey: Backspace
 - tapOn:
     id: "done"
 - extendedWaitUntil:

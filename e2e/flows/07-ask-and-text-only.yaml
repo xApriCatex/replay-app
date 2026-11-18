@@ -25,7 +25,10 @@ name: Text only and Ask each time
     visible: "History off"
     timeout: 15000
 - inputText: "Plain note qvxjkw"
-- eraseText: 7
+- repeat:
+    times: 7
+    commands:
+      - pressKey: Backspace
 - waitForAnimationToEnd
 - stopApp
 - runFlow: ../sub/launch.yaml
@@ -54,7 +57,10 @@ name: Text only and Ask each time
     visible: "History off"
     timeout: 15000
 - inputText: "Asked plain wmbtfz"
-- eraseText: 7
+- repeat:
+    times: 7
+    commands:
+      - pressKey: Backspace
 - waitForAnimationToEnd
 - stopApp
 - runFlow: ../sub/launch.yaml
