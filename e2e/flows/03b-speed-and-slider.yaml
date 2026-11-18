@@ -1,5 +1,5 @@
-# The speeds and the slider, measured on a long replay of known length that run.sh puts in the journal (180 keys, one
-# every half second: about 91 s), so the whole-second clock is fine enough and nothing depends on how fast the robot
+# The speeds and the slider, measured on a long replay of known length that run.sh puts in the journal (360 keys, one
+# every half second: about 3 min), so the whole-second clock is fine enough and nothing depends on how fast the robot
 # typed (Codex re-judge 4: on the robot's own 7 s entry 1.5x, 3x and 6x passed as 1x, 2x and 4x). run.sh passes
 # SEED_TEXT, SEED_MS (its length) and N20, N50, N80: how many keys are shown at 20%, 50% and 80% of it, worked out
 # from the stored keys by run.sh, not read from the app.
@@ -97,7 +97,8 @@ name: Speeds and the slider, measured
 # inner and outer pair; the clock, in whole seconds, then moved by speed x that, give or take one. A reading that took
 # over 2 s measures nothing, so it is taken again, up to three times (build 19: one reading of the clock stalled on the
 # Mac), and one still slow fails rather than passing loosely. Even at that limit 1.5x fails 1x and 2x, 3x fails
-# 2x and 4x, and 6x fails 4x, and 4x stays well short of the 91 s end. Paused, the text shown must be exactly the keys
+# 2x and 4x, and 6x fails 4x, and 4x stays well short of the end (45 s of real time; build 21
+# ran a 91 s replay to its end at 4x before the pause tap). Paused, the text shown must be exactly the keys
 # the stored times put on the page by the clock: its length between the count at the start and at the end of the
 # clock's whole second (key i appears at LEAD_IN + i x SEED_STEP ms), and the seed's opening.
 - tapOn: "1×"

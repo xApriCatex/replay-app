@@ -105,9 +105,11 @@ done
 FIRST="I am fine. Then I slept."
 LATER="Asked note, again. Saved later. More."
 PAUSE_S=""
-# 03b's long replay of known length: 180 keys, one every half second, put straight into the journal with the app
+# 03b's long replay of known length: 360 keys, one every half second (about 3 min; at 4x 45 s, so the robot's slow
+# taps and clock readings cannot run it to the end before the pause: build 21 did at 180 keys), put straight into
+# the journal with the app
 # stopped (the app reads the journal afresh each time a screen opens), and taken out again after.
-SEED_TEXT="$(python3 -c "print(('Steady seeded line, ' * 9)[:180])")"
+SEED_TEXT="$(python3 -c "print(('Steady seeded line, ' * 18)[:360])")"
 RAN=0
 for F in $FLOWS; do
   FLOW="$HERE/flows/$F.yaml"
