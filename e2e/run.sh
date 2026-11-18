@@ -41,6 +41,15 @@ print(best[2], best[3], file=sys.stderr)
 ')
 test -n "$UDID" || exit 1
 echo "Simulator: $UDID"
+# The robot types made-up words ("offkept") into text that is already there, and the keyboard's spell check and
+# autocorrect acted on them: build 19 showed "offkept" gone with "off kept" offered above the keys (runs 16-19, 05d).
+# A user's keyboard is theirs; the robot's keyboard is set to type exactly what it is told, before the phone starts.
+xcrun simctl shutdown "$UDID" 2>/dev/null || true
+PREFS="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences/com.apple.Preferences"
+for K in KeyboardAutocorrection KeyboardCheckSpelling KeyboardPrediction KeyboardShowPredictionBar KeyboardInlinePredictions; do
+  defaults write "$PREFS" "$K" -bool NO
+done
+echo "Keyboard corrections off:"; defaults read "$PREFS" | grep -E "Keyboard" || true
 xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b | tail -2
 xcrun simctl install "$UDID" "$APP" || exit 1

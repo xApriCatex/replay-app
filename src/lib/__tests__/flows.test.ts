@@ -35,6 +35,14 @@ test.each(files.map(f => [path.relative(root, f), f]))('%s taps into the editor 
   const taps = text.match(/- tapOn:\n(?: {4}.*\n)*/g) ?? [];  for (const t of taps.filter(x => /id: "editor"/.test(x))) expect(t).toMatch(/retryTapIfNoChange: false/);
 });
 
+// The keyboard corrected the robot's made-up words away (runs 16-19, 05d: "offkept" gone, "off kept" offered), so the
+// robot's simulator starts with spell check, autocorrect and predictions off.
+test('the robot run turns the keyboard corrections off before the phone starts', () => {
+  const run = fs.readFileSync(path.join(root, 'run.sh'), 'utf8');
+  for (const k of ['KeyboardAutocorrection', 'KeyboardCheckSpelling', 'KeyboardPrediction']) expect(run).toContain(k);
+  expect(run.indexOf('KeyboardAutocorrection')).toBeLessThan(run.indexOf('xcrun simctl boot'));
+});
+
 test('the reader catches the kind of slip that cost run 15', () => {
   expect(() => yaml.loadAll("a: b\n---\n- evalScript: ${console.log('away: clock ' + x)}\n")).toThrow();
 });
