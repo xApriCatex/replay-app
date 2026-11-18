@@ -1,0 +1,14 @@
+# Saving works again (run.sh removed the block): the app, still open from 08b, saves everything on its own within a
+# few seconds, in order. No launch here: the app must not be restarted, or this would test the restart instead.
+appId: app.replayjournal
+name: A failed save catches up by itself
+---
+- extendedWaitUntil:
+    notVisible: "Not saved yet"
+    timeout: 30000
+- tapOn:
+    id: "done"
+- extendedWaitUntil:
+    visible: "Watch how you wrote this"
+    timeout: 15000
+- assertVisible: "Asked note, again\\. Saved later\\. More\\."

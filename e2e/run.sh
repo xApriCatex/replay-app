@@ -74,10 +74,35 @@ sys.exit(0 if ok == "ok" else 1)
 PY
 }
 
+data_dir() { xcrun simctl get_app_container "$UDID" "$BUNDLE" data 2>/dev/null; }
+# Every entry there should be, in text order, with whether it keeps history; and every earlier entry kept its id.
+inventory() { # inventory "<text|history;...>"
+  check sql "select text, history from entries order by text" "$1" || return 1
+  check keep "$OUT/entry-ids.txt"
+}
+# No trace of these words anywhere in the app's data folder (the journal, caches, anything else it wrote).
+gone() { check absent --root "$(data_dir)" "$@"; }
+
+# The flows, in order. Every one must exist and run, and every one has its stored-data check below: a flow that is
+# missing, extra or unchecked fails the run (Codex review of run 3: a deleted flow used to vanish silently).
+FLOWS="01-consent 02-write 03-replay 04-marks-and-details 05a-history-kept 05b-history-off 06-forget 07-ask-and-text-only
+08-relaunch-and-continue 08b-save-fails 08c-save-recovers 09-delete-everything"
 FAILED=0
-for FLOW in "$HERE"/flows/*.yaml; do
-  F="$(basename "$FLOW" .yaml)"
+for X in "$HERE"/flows/*.yaml; do
+  case " $(echo $FLOWS) " in *" $(basename "$X" .yaml) "*) ;; *) echo "FAILED: flow $(basename "$X") is not in the list in run.sh"; FAILED=1 ;; esac
+done
+FIRST="I am fine. Then I slept."
+RAN=0
+for F in $FLOWS; do
+  FLOW="$HERE/flows/$F.yaml"
   echo "==== $F ===="
+  if [ ! -f "$FLOW" ]; then echo "FAILED: flow $F.yaml is missing"; FAILED=1; continue; fi
+  # Before 08b: the journal refuses new history, as a full disk would. After it: allowed again, with the app still open.
+  case "$F" in
+    08b-*) check block on || FAILED=1 ;;
+    08c-*) check block off || FAILED=1 ;;
+  esac
+  RAN=$((RAN + 1))
   maestro --device "$UDID" test "$FLOW" \
     --test-output-dir="$OUT/$F" --debug-output="$OUT/$F/debug" --flatten-debug-output \
     --format=JUNIT --output="$OUT/$F.xml"
@@ -107,7 +132,7 @@ except Exception as e:
     print("  (could not read the screen: %s)" % e)
 ' || true
     DBF="$(db)"
-    [ -n "$DBF" ] && echo "Entries in the journal now: $(python3 -c 'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute("select count(*) from entries").fetchone()[0])' "$DBF" 2>&1)"
+    [ -n "$DBF" ] && echo "Entries in the journal now: $(python3 -c 'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute("select text from entries").fetchall())' "$DBF" 2>&1)"
     # The installed bundle is named after the app id, the program inside it after the app.
     PID="$(pgrep -f "$NAME.app/" | head -1)"
     if [ -n "$PID" ]; then
@@ -118,6 +143,7 @@ except Exception as e:
     # 01 gives consent and 02 writes the entry every later flow reads: without them nothing else can pass.
     case "$F" in
       01-*|02-*) break ;;
+      08b-*) check block off || true ;; # never leave the journal refusing saves for the flows after
     esac
     continue
   fi
@@ -128,47 +154,74 @@ except Exception as e:
       check sql "select count(*) from entries" "0;" || { FAILED=1; break; } ;;
     02-*)
       # One entry, its text exactly as the robot left it, a history that rebuilds it, and the deleted word kept in it.
-      check sql "select text, history from entries" "I am fine. Then I slept.|1;" || { FAILED=1; break; }
+      inventory "$FIRST|1;" || { FAILED=1; break; }
       check rebuild || { FAILED=1; break; }
       check deleted "sad" || FAILED=1
       # every step was recorded as it happened, not only the end: the word typed, the word gone, then the rest
-      check states "I am sad" "I am " "I am fine. Then I slept." || FAILED=1
+      check states "I am sad" "I am " "$FIRST" || FAILED=1
       copy_db db-after-02 || FAILED=1
       # the long pause the robot took (over 10 s) is in the stored times
       check sql "select count(*) > 0 from edits e join edits f on f.entry = e.entry and f.seq = e.seq + 1 where f.t - e.t >= 10000" "1;" || FAILED=1 ;;
     03-*|04-*)
-      check sql "select count(*), sum(history) from entries" "1|1;" || FAILED=1
+      inventory "$FIRST|1;" || FAILED=1
       check rebuild || FAILED=1 ;;
-    05-*)
-      # The entry whose history was turned off: its text kept, no edits, and the word typed then deleted is gone from disk.
-      check sql "select text, history, edits from entries where text = 'All ok'" "All ok|0|0;" || FAILED=1
+    05a-*)
+      # Closed without Done: the text is saved, and the made-up word typed and deleted is in the kept history.
+      inventory "All ok|1;$FIRST|1;" || FAILED=1
       check rebuild || FAILED=1
-      check absent zanzibarquux zanzibar || FAILED=1 ;;
+      check deleted "zanzibarquux" || FAILED=1 ;;
+    05b-*)
+      # History turned off, then the app closed without Done: no edits, and neither word anywhere in the app's data.
+      inventory "All ok|0;$FIRST|1;" || FAILED=1
+      check sql "select edits, (select count(*) from edits e where e.entry = entries.id) from entries where text = 'All ok'" "0|0;" || FAILED=1
+      check rebuild || FAILED=1
+      gone zanzibarquux plughwompy || FAILED=1 ;;
     06-*)
       # "Forget how this was written" on the first entry: the text stays, nothing of how it was written does.
-      check sql "select text, history, edits from entries where text like 'I am fine%'" "I am fine. Then I slept.|0|0;" || FAILED=1
+      inventory "All ok|0;$FIRST|0;" || FAILED=1
       check sql "select count(*) from edits" "0;" || FAILED=1
-      check absent "sad" || FAILED=1 ;;
+      gone "sad" || FAILED=1 ;;
     07-*)
-      # Text only, then Ask: the text-only entry keeps no history; the asked one keeps it as chosen.
-      check sql "select text, history from entries where text in ('Plain note', 'Asked note') order by text" "Asked note|1;Plain note|0;" || FAILED=1
-      check rebuild || FAILED=1 ;;
-    08-*)
-      # Reopened after the app was closed: carrying on writing keeps the history whole and in order.
-      check sql "select text from entries where text like 'Asked note%'" "Asked note, again.;" || FAILED=1
+      # Text only, Ask then Text only, Ask then Keep: only the last keeps history; the deleted made-up words are nowhere.
+      inventory "All ok|0;Asked note|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
       check rebuild || FAILED=1
-      check states "Asked note" "Asked note, again." || FAILED=1
+      gone qvxjkw wmbtfz || FAILED=1 ;;
+    08-*)
+      # Closed mid-sentence without Done: the text is exactly what was on screen, and every step, the deleted word too.
+      inventory "All ok|0;Asked note, again.|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
+      check rebuild || FAILED=1
+      check states "Asked note" "Asked note, again. xqzwvy" "Asked note, again." || FAILED=1
+      check deleted "xqzwvy" || FAILED=1
       copy_db db-after-08 || FAILED=1 ;;
+    08b-*)
+      # Nothing was saved while saving failed, and nothing half-saved: the stored text and history still agree.
+      inventory "All ok|0;Asked note, again.|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
+      check rebuild || FAILED=1 ;;
+    08c-*)
+      # Once saving works again, everything typed while it failed is saved, in order, history and all.
+      inventory "All ok|0;Asked note, again. Saved later. More.|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
+      check rebuild || FAILED=1
+      check states "Asked note, again." "Asked note, again. " "Asked note, again. Saved later." "Asked note, again. Saved later. More." || FAILED=1
+      check sql "select count(*) from sqlite_master where name = 'robot_block'" "0;" || FAILED=1 ;;
     09-*)
       check sql "select (select count(*) from entries), (select count(*) from edits)" "0|0;" || FAILED=1
-      check absent "Asked note" "Plain note" "slept" || FAILED=1
+      gone "Asked note" "Plain note" "Saved later" "slept" "Asked plain" || FAILED=1
       copy_db db-after-09 || FAILED=1 ;;
+    *)
+      echo "FAILED: $F has no stored-data check in run.sh"; FAILED=1 ;;
   esac
 done
+N=$(echo $FLOWS | wc -w)
+if [ "$RAN" -ne "$N" ]; then echo "FAILED: $RAN of $N flows ran"; FAILED=1; fi
 
 xcrun simctl spawn "$UDID" log show --last 30m --style compact \
   --predicate "processImagePath CONTAINS \"$NAME\"" > "$OUT/app.log" 2>/dev/null || true
 grep -n -i -E "fatal|exception|crash" "$OUT/app.log" | tail -40 || true
+# The app's own log must never hold what was written (Codex review of run 3).
+for W in zanzibarquux plughwompy qvxjkw wmbtfz xqzwvy "Saved later"; do
+  if grep -q "$W" "$OUT/app.log"; then echo "FAILED: the app's log holds \"$W\""; FAILED=1; fi
+done
+echo "App log: $(wc -l < "$OUT/app.log") lines, none with the words written in the run"
 # Crash reports written since this run began (they can land a few seconds late).
 sleep 5
 CRASHES="$(find "$HOME/Library/Logs/DiagnosticReports" -type f -newer "$OUT/.started" -iname "*$NAME*" 2>/dev/null)"

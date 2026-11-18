@@ -135,18 +135,61 @@ def main():
         print(f'Database: "{word}" was deleted along the way and kept in the history' + (' (ok)' if ok else ': FAILED, not found'))
         return 0 if ok else 1
     if cmd == 'absent':
+        # absent [--root <app data folder>] <word>...: the journal's own files always; with --root, every file in the
+        # app's data folder too (caches, copies, logs). Short common words ("sad") are searched in the journal's files
+        # only, since any large file may hold three letters by chance; that is printed, not skipped silently.
         con.close()
-        files = [p for p in Path(db).parent.iterdir() if p.name.startswith(Path(db).name)]
-        bad = []
+        root = None
+        if args[:1] == ['--root']:
+            root, args = Path(args[1]), args[2:]
+        family = [p for p in Path(db).parent.iterdir() if p.name.startswith(Path(db).name)]
+        files = sorted(set(family) | (set(p for p in root.rglob('*') if p.is_file()) if root else set()))
+        bad, unread, short = [], [], [w for w in args if len(w) < 6]
         for p in files:
-            data = p.read_bytes()
+            try:
+                data = p.read_bytes()
+            except OSError as e:
+                unread.append(f'{p.name} ({e.strerror})')
+                continue
             for w in args:
-                if w.encode() in data or u16(w) in data:
-                    bad.append(f'{w} in {p.name}')
+                if (len(w) >= 6 or p in family) and (w.encode() in data or u16(w) in data):
+                    bad.append(f'{w} in {p.relative_to(root) if root and p.is_relative_to(root) else p.name}')
+        if unread:
+            print('FAILED: could not read ' + ', '.join(unread))
         if bad:
             print('FAILED: words that should be gone are still on disk: ' + ', '.join(bad))
+        if bad or unread:
             return 1
-        print(f'Files: no trace of {", ".join(args)} in {", ".join(p.name for p in files)} (ok)')
+        where = f'{len(files)} files in the app\'s data folder' if root else ', '.join(p.name for p in family)
+        note = f' ({", ".join(short)} searched in the journal\'s own files only: too short to search everywhere)' if root and short else ''
+        print(f'Files: no trace of {", ".join(args)} in {where}{note} (ok)')
+        return 0
+    if cmd == 'keep':
+        # keep <file>: every entry listed in <file> by an earlier flow is still here under the same id; then writes the
+        # ids there now, for the next flow.
+        con.close()
+        con = sqlite3.connect(f'file:{db}?mode=ro', uri=True)
+        now = {r[0]: r[1] for r in con.execute('select id, text from entries')}
+        f = Path(args[0])
+        before = dict(line.split('\t', 1) for line in f.read_text().splitlines() if line) if f.exists() else {}
+        gone = [f'{i} ({t[:30]!r})' for i, t in before.items() if i not in now]
+        f.write_text(''.join(f'{i}\t{t.splitlines()[0] if t else ""}\n' for i, t in now.items()))
+        if gone:
+            print('FAILED: entries vanished: ' + ', '.join(gone))
+            return 1
+        print(f'Database: all {len(before)} earlier entries still here under the same ids; {len(now)} now (ok)')
+        return 0
+    if cmd == 'block':
+        # block on|off: makes the journal refuse new history, the way a full or failing disk would, and lets it again.
+        con.close()
+        con = sqlite3.connect(db)
+        if args[0] == 'on':
+            con.execute("create trigger if not exists robot_block before insert on edits begin "
+                        "select raise(fail, 'the disk is full (robot test)'); end")
+        else:
+            con.execute('drop trigger if exists robot_block')
+        con.commit()
+        print(f'Database: saving history is {"refused" if args[0] == "on" else "allowed again"}')
         return 0
     print(f'unknown command {cmd}')
     return 2

@@ -1,5 +1,6 @@
-# Turning history off while writing forgets what was kept so far. run.sh then searches the app's files on disk
-# for the word typed and deleted before it was turned off.
+# Turning history off forgets what was kept so far at once, not when Done is tapped; and a word typed and deleted
+# while it is off is never kept. The app is closed without Done; run.sh searches the app's whole data folder for
+# both words (05a proved the first one was there).
 appId: app.replayjournal
 name: History off forgets at once
 ---
@@ -7,15 +8,18 @@ name: History off forgets at once
 - extendedWaitUntil:
     visible: "New entry"
     timeout: 60000
+- tapOn: ".*All ok.*"
+- extendedWaitUntil:
+    visible:
+      id: "continue"
+    timeout: 15000
 - tapOn:
-    id: "new-entry"
+    id: "continue"
 - extendedWaitUntil:
     visible:
       id: "editor"
     timeout: 15000
-- inputText: "All zanzibarquux"
-- eraseText: 12
-- inputText: "ok"
+- assertVisible: "History on"
 - tapOn:
     id: "history-toggle"
 - extendedWaitUntil:
@@ -28,9 +32,9 @@ name: History off forgets at once
     visible: "History off"
     timeout: 10000
 - tapOn:
-    id: "done"
-- extendedWaitUntil:
-    visible: "No writing history is kept for this entry\\."
-    timeout: 15000
-- assertNotVisible: "Watch how you wrote this"
+    id: "editor"
+- inputText: " plughwompy"
+- eraseText: 11
+- waitForAnimationToEnd
 - takeScreenshot: 10-history-off
+- stopApp

@@ -1,4 +1,6 @@
-# Closed and opened again: everything is still there, and carrying on writing adds to the same history.
+# Carrying on after a restart, and every keystroke surviving the app being closed mid-sentence: words typed and one
+# deleted, then the app is closed without Done. Opened again, the text is exactly what was on screen, and run.sh
+# checks the history kept the deleted word and every step.
 appId: app.replayjournal
 name: Carrying on after a restart
 ---
@@ -8,7 +10,9 @@ name: Carrying on after a restart
     visible: "New entry"
     timeout: 60000
 - assertVisible: ".*Plain note.*"
+- assertVisible: ".*Asked plain.*"
 - assertVisible: ".*All ok.*"
+- assertVisible: ".*I am fine\\. Then I slept.*"
 - tapOn: ".*Asked note.*"
 - extendedWaitUntil:
     visible:
@@ -20,10 +24,19 @@ name: Carrying on after a restart
     visible:
       id: "editor"
     timeout: 15000
-- inputText: ", again."
-- tapOn:
-    id: "done"
+- inputText: ", again. xqzwvy"
+- eraseText: 7
+- waitForAnimationToEnd
+- stopApp
+- runFlow: ../sub/launch.yaml
 - extendedWaitUntil:
-    visible: "Asked note, again\\."
+    visible: "New entry"
+    timeout: 60000
+- tapOn: ".*Asked note, again\\..*"
+- extendedWaitUntil:
+    visible:
+      id: "continue"
     timeout: 15000
+- assertVisible: "Asked note, again\\."
+- assertNotVisible: ".*xqzwvy.*"
 - takeScreenshot: 12-after-relaunch

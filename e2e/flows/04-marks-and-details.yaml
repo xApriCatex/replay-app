@@ -14,7 +14,7 @@ name: Marks and details on request
 - assertNotVisible: ".*\\[paused.*"
 - tapOn:
     id: "marks-toggle"
-- assertVisible: ".*\\[paused 1\\d s\\].*"
+- assertVisible: ".*\\[paused \\d+ s\\].*"
 - takeScreenshot: 08-marks
 - tapOn:
     id: "details-toggle"

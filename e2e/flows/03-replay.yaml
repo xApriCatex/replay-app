@@ -1,6 +1,9 @@
-# Watching the entry being written again: the pause banner, the deletion, the end, stepping back and forward.
+# Watching the entry being written again: it plays through the middle to the end, steps back and forward, the slider
+# moves it (tap and drag), the long pause is named, pausing holds still, resuming finishes, and the speeds play.
+# Rule for this file (APP-CHECKLIST 43ae/43af): nothing is caught live in a window under ~3 s, and every check must
+# end on a state that was not already true before the action.
 appId: app.replayjournal
-name: The replay plays, pauses and steps
+name: The replay plays, pauses, steps and seeks
 ---
 - runFlow: ../sub/launch.yaml
 - extendedWaitUntil:
@@ -14,6 +17,11 @@ name: The replay plays, pauses and steps
 - startRecording: replay
 - tapOn:
     id: "watch"
+# It plays through the middle, not straight to the end: "I am " is on screen through the shortened long pause (3 s),
+# which a polling wait sees (Codex review of run 3).
+- extendedWaitUntil:
+    visible: "Text so far: I am ?"
+    timeout: 20000
 - extendedWaitUntil:
     visible: "Play again"
     timeout: 60000
@@ -31,20 +39,90 @@ name: The replay plays, pauses and steps
 - assertNotVisible: "Text so far: I am fine\\. Then I slept\\."
 - assertVisible: "Step \\d+ of \\d+\\..*"
 - takeScreenshot: 07-replay-step-back
-# Back to the long pause, one step at a time: the text is back to "I am" and the pause is named. Checked by stepping,
-# not while playing: the shortened pause is on screen for 1.5 s, which a robot on a slow Mac can miss (run 2).
+# Forward again, three steps: the whole text is back.
+- tapOn:
+    id: "step-forward"
+- tapOn:
+    id: "step-forward"
+- tapOn:
+    id: "step-forward"
+- assertVisible: "Text so far: I am fine\\. Then I slept\\."
+# The slider, from the end: a tap in the middle must move the clock and take part of the text away.
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.atEnd = maestro.copiedText}
+- tapOn:
+    id: "scrubber"
+- copyTextFrom:
+    id: "replay-clock"
+- assertTrue: ${maestro.copiedText != output.atEnd}
+- evalScript: ${output.atMiddle = maestro.copiedText}
+- assertVisible: "Text so far: .*"
+- assertNotVisible: "Text so far: I am fine\\. Then I slept\\."
+# Dragged to the left end: the clock moves again and almost nothing is written yet.
+- swipe:
+    from:
+      id: "scrubber"
+    direction: LEFT
+    duration: 800
+- copyTextFrom:
+    id: "replay-clock"
+- assertTrue: ${maestro.copiedText != output.atMiddle}
+- assertVisible: "Text so far: (empty|I.{0,3})"
+# Forward to the long pause, one step at a time: the text is "I am" and the pause is named. Checked by stepping, not
+# while playing: the shortened pause's banner is on screen for 1.5 s, which a robot on a slow Mac can miss (run 2).
+# Any length is accepted here; run.sh checks the stored gap is over 10 s.
 - repeat:
     times: 40
     while:
-      notVisible: "Paused 1\\d s"
+      notVisible: "Paused \\d+ s"
+    commands:
+      - tapOn:
+          id: "step-forward"
+- assertVisible: "Paused \\d+ s"
+- assertVisible: "Text so far: I am ?"
+- takeScreenshot: 05-replay-pause
+# Play, then pause: once paused, the clock and text hold still for 3 s.
+- tapOn:
+    id: "play"
+- tapOn:
+    id: "play"
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.paused = maestro.copiedText}
+- copyTextFrom:
+    id: "replay-page"
+- evalScript: ${output.pausedText = maestro.copiedText}
+- extendedWaitUntil:
+    visible: "__never_on_screen__"
+    timeout: 3000
+    optional: true
+- copyTextFrom:
+    id: "replay-clock"
+- assertTrue: ${maestro.copiedText == output.paused}
+- copyTextFrom:
+    id: "replay-page"
+- assertTrue: ${maestro.copiedText == output.pausedText}
+# Resume: it plays on to the end.
+- tapOn:
+    id: "play"
+- extendedWaitUntil:
+    visible: "Play again"
+    timeout: 60000
+- assertVisible: "Text so far: I am fine\\. Then I slept\\."
+# Four times as fast, from the long pause: it plays on to the end again (from "I am", so the end is a change).
+- repeat:
+    times: 40
+    while:
+      notVisible: "Paused \\d+ s"
     commands:
       - tapOn:
           id: "step-back"
-- assertVisible: "Paused 1\\d s"
 - assertVisible: "Text so far: I am ?"
-- takeScreenshot: 05-replay-pause
-# A tap on the middle of the slider jumps there: part of the text, not all of it.
+- tapOn: "4×"
 - tapOn:
-    id: "scrubber"
-- assertVisible: "Text so far: I.*"
-- assertNotVisible: "Text so far: I am fine\\. Then I slept\\."
+    id: "play"
+- extendedWaitUntil:
+    visible: "Play again"
+    timeout: 60000
+- assertVisible: "Text so far: I am fine\\. Then I slept\\."

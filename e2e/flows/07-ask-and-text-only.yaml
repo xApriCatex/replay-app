@@ -1,4 +1,6 @@
-# The other two choices: text only keeps no history; ask each time asks, and keeps what was chosen.
+# The other two choices. Text only keeps no history, even of a word typed and deleted (closed without Done, so
+# nothing waits for Done to clean up). Ask each time asks: "Text only" keeps none, "Keep history" keeps it.
+# run.sh searches the app's whole data folder for both made-up words.
 appId: app.replayjournal
 name: Text only and Ask each time
 ---
@@ -22,12 +24,9 @@ name: Text only and Ask each time
 - extendedWaitUntil:
     visible: "History off"
     timeout: 15000
-- inputText: "Plain note"
-- tapOn:
-    id: "done"
-- extendedWaitUntil:
-    visible: "No writing history is kept for this entry\\."
-    timeout: 15000
+- inputText: "Plain note qvxjkw"
+- eraseText: 7
+- waitForAnimationToEnd
 - stopApp
 - runFlow: ../sub/launch.yaml
 - extendedWaitUntil:
@@ -39,6 +38,24 @@ name: Text only and Ask each time
     visible: "Writing history for new entries"
     timeout: 15000
 - tapOn: "Ask each time"
+- stopApp
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn:
+    id: "new-entry"
+- extendedWaitUntil:
+    visible: "Keep the writing history for this entry\\?"
+    timeout: 10000
+- tapOn:
+    id: "ask-text"
+- extendedWaitUntil:
+    visible: "History off"
+    timeout: 15000
+- inputText: "Asked plain wmbtfz"
+- eraseText: 7
+- waitForAnimationToEnd
 - stopApp
 - runFlow: ../sub/launch.yaml
 - extendedWaitUntil:

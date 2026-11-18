@@ -17,7 +17,7 @@ from PIL import Image
 # notice (10-history-off), measured 0.013 on the first Codemagic run (2026-11-18).
 FLOOR = 0.008
 EXPECTED = ['01-consent', '02-empty-journal', '03-writing', '04-entry', '05-replay-pause', '06-replay-end', '07-replay-step-back',
-            '08-marks', '09-details', '10-history-off', '11-ask', '12-after-relaunch', '13-after-delete-everything']
+            '08-marks', '09-details', '10-history-off', '11-ask', '12-after-relaunch', '13-after-delete-everything', '14-not-saved']
 
 
 def ink(path):
@@ -27,6 +27,26 @@ def ink(path):
     bg = Counter(px).most_common(1)[0][0]
     far = sum(1 for p in px if abs(p[0] - bg[0]) + abs(p[1] - bg[1]) + abs(p[2] - bg[2]) > 60)
     return far / len(px)
+
+
+# The text card's band of the screen, as shares of the height, and how much of it must change between "I am" and the
+# whole sentence: one 19 pt line of text in the band is about 1%; the caret alone is far below 0.1%. Set from first
+# principles (2026-11-18); the printed value calibrates it on the next run.
+BAND = (0.08, 0.32)
+TEXT_FLOOR = 0.002
+
+
+def differ(a, b):
+    ims = []
+    for p in (a, b):
+        im = Image.open(p).convert('RGB')
+        w, h = im.size
+        im = im.crop((0, int(h * BAND[0]), w, int(h * BAND[1])))
+        im.thumbnail((400, 400))
+        ims.append(list(getattr(im, "get_flattened_data", im.getdata)()))
+    x, y = ims
+    n = min(len(x), len(y))
+    return sum(1 for p, q in zip(x[:n], y[:n]) if abs(p[0] - q[0]) + abs(p[1] - q[1]) + abs(p[2] - q[2]) > 60) / n
 
 
 def main():
@@ -43,6 +63,15 @@ def main():
         print(f'{name:26} {share:.3f} {verdict}')
         if share < FLOOR:
             bad.append(f'{name}: ink {share:.3f}, needs {FLOOR:.2f} (blank screen?)')
+    # The replay's text itself must be drawn, not only the controls round it (the robot reads the text from a label,
+    # which says it even if nothing is painted). Between the long pause ("I am") and the end (the whole sentence) the
+    # text card, the upper part of the screen below the clock bar, must change visibly.
+    if '05-replay-pause' in found and '06-replay-end' in found:
+        share = differ(found['05-replay-pause'], found['06-replay-end'])
+        verdict = 'ok' if share >= TEXT_FLOOR else f'BELOW {TEXT_FLOOR}'
+        print(f'{"replay text drawn (05 vs 06)":26} {share:.4f} {verdict}')
+        if share < TEXT_FLOOR:
+            bad.append(f'replay text: 05 and 06 differ by {share:.4f} in the text card, needs {TEXT_FLOOR} (text not drawn?)')
     if bad:
         print('FAILED: ' + '; '.join(bad))
         sys.exit(1)

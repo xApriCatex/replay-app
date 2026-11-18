@@ -1,0 +1,21 @@
+# A second entry with history on: a made-up word typed and deleted, then the app is closed without Done.
+# run.sh then proves the word IS in the stored history, so 05b's "gone from disk" means something.
+appId: app.replayjournal
+name: A deleted word is kept while history is on
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn:
+    id: "new-entry"
+- extendedWaitUntil:
+    visible:
+      id: "editor"
+    timeout: 15000
+- assertVisible: "History on"
+- inputText: "All zanzibarquux"
+- eraseText: 12
+- inputText: "ok"
+- waitForAnimationToEnd
+- stopApp

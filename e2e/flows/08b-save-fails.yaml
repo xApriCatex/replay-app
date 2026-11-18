@@ -1,0 +1,49 @@
+# The phone refuses to save (run.sh has made the journal reject new history before this flow): the writer is told
+# once, keeps typing, sees "Not saved yet", and Done asks before leaving; Cancel keeps them in the editor.
+# The flow ends with the app still open in the editor; 08c carries on after run.sh lets saving work again.
+appId: app.replayjournal
+name: A failed save is shown and nothing is lost
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn: ".*Asked note, again\\..*"
+- extendedWaitUntil:
+    visible:
+      id: "continue"
+    timeout: 15000
+- tapOn:
+    id: "continue"
+- extendedWaitUntil:
+    visible:
+      id: "editor"
+    timeout: 15000
+# One key first: the warning appears on the first failed save and would swallow the keys typed behind it.
+- inputText: " "
+- extendedWaitUntil:
+    visible: "Couldn't save"
+    timeout: 15000
+- tapOn: "OK"
+- assertVisible: "Not saved yet"
+- tapOn:
+    id: "editor"
+- inputText: "Saved later."
+- tapOn:
+    id: "done"
+- extendedWaitUntil:
+    visible: "Your last changes are not saved"
+    timeout: 15000
+- tapOn:
+    text: "Cancel"
+    below: "Your last changes are not saved"
+- extendedWaitUntil:
+    visible:
+      id: "editor"
+    timeout: 10000
+- assertVisible: "Not saved yet"
+- tapOn:
+    id: "editor"
+- inputText: " More."
+- waitForAnimationToEnd
+- takeScreenshot: 14-not-saved
