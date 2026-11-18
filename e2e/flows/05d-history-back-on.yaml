@@ -1,6 +1,8 @@
-# History turned back on for an entry that had it off (Codex re-judge 4: only turning it off was tested). It starts
-# from the text as it is, keeps a made-up word typed and deleted after that, and is still on after a relaunch;
-# run.sh checks the stored start text, that the new history rebuilds the text, and that it holds the deleted word.
+# History turned back on for an entry that had it off (Codex re-judge 4: only turning it off was tested). A word
+# typed while it is still off is kept, so the new history must start from that text and not from an older one; a
+# made-up word typed and deleted after turning it on is kept; and after a relaunch it is still on and still records
+# (Codex re-judge 5): a word typed and deleted then, and the off-time word erased, ending on "All ok" again. run.sh
+# checks the stored start text, that the new history rebuilds the text, and that it passes through every state.
 appId: app.replayjournal
 name: History back on
 ---
@@ -20,6 +22,10 @@ name: History back on
       id: "editor"
     timeout: 15000
 - assertVisible: "History off"
+- tapOn:
+    id: "editor"
+- inputText: " offkept"
+- waitForAnimationToEnd
 - tapOn:
     id: "history-toggle"
 - extendedWaitUntil:
@@ -48,5 +54,11 @@ name: History back on
       id: "editor"
     timeout: 15000
 - assertVisible: "History on"
+- tapOn:
+    id: "editor"
+- inputText: " plinkwort"
+- eraseText: 10
+- eraseText: 8
+- waitForAnimationToEnd
 - takeScreenshot: 10b-history-back-on
 - stopApp

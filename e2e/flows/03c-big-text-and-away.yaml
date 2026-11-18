@@ -1,0 +1,57 @@
+# At the largest text size iOS offers (run.sh sets it before this flow and puts it back after), the replay's page and
+# every control of the fixed bar under it are still on screen; and leaving the app pauses the replay, which stays
+# paused on return rather than playing on or jumping ahead (Codex re-judge 5: both were untested). The robot's own
+# entry plays for about 7 s; the app stays away for 9 s, so a replay that kept going would be over by the return.
+appId: app.replayjournal
+name: Large text, and leaving the app mid-replay
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn: ".*I am fine\\. Then I slept.*"
+# At this size the button may be below the fold of the entry's page; reaching it by scrolling is fine.
+- scrollUntilVisible:
+    element:
+      id: "watch"
+    timeout: 15000
+- tapOn:
+    id: "watch"
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Pause"
+    timeout: 15000
+- pressKey: Home
+# Maestro has no plain wait; this one holds the robot for 9 s while the app is away.
+- evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 9000) {} return 0; })()}
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: "Play"
+    timeout: 10000
+- assertNotVisible: "Play again"
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.c1 = maestro.copiedText}
+- evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 3000) {} return 0; })()}
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${console.log('back from away: clock ' + output.c1 + ', 3 s later ' + maestro.copiedText)}
+- assertTrue: ${maestro.copiedText == output.c1}
+- assertTrue: ${output.c1.split('/')[0].trim() != output.c1.split('/')[1].trim()}
+# Everything the reader needs is on screen at this size: the page, and the slider, clock and buttons below it.
+- assertVisible:
+    id: "replay-text"
+- assertVisible:
+    id: "scrubber"
+- assertVisible:
+    id: "replay-clock"
+- assertVisible:
+    id: "step-back"
+- assertVisible:
+    id: "play"
+- assertVisible:
+    id: "step-forward"
+- takeScreenshot: 05e-large-text-away
+- stopApp

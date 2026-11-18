@@ -86,7 +86,7 @@ gone() { check absent --root "$(data_dir)" "$@"; }
 
 # The flows, in order. Every one must exist and run, and every one has its stored-data check below: a flow that is
 # missing, extra or unchecked fails the run (Codex review of run 3: a deleted flow used to vanish silently).
-FLOWS="01-consent 02-write 03-replay 03b-speed-and-slider 04-marks-and-details 05a-history-kept 05b-history-off 05c-typed-while-off 05d-history-back-on 06-forget
+FLOWS="01-consent 02-write 03-replay 03b-speed-and-slider 03c-big-text-and-away 04-marks-and-details 05a-history-kept 05b-history-off 05c-typed-while-off 05d-history-back-on 06-forget
 07-ask-and-text-only 08-relaunch-and-continue 08b-save-fails 08c-save-recovers 08d-done-after-recovery 08e-half-save-fails
 08f-more-history 09a-delete-cancel 09a-delete-one 09b-forget-all-cancel 09c-forget-all 09-delete-everything"
 FAILED=0
@@ -120,10 +120,13 @@ for F in $FLOWS; do
       VARS=(-e "PAUSE_S=$PAUSE_S") ;;
     03b-*)
       xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
-      check seed "$SEED_TEXT" 500 || FAILED=1
+      check seed "$SEED_TEXT" 500 "$OUT/seed-snapshot.json" || FAILED=1
       read -r SEED_MS N20 N50 N80 <<< "$(check points "$SEED_TEXT" 0.2 0.5 0.8)"
       echo "Seeded replay: $SEED_MS ms; keys shown at 20/50/80%: $N20 $N50 $N80"
-      VARS=(-e "SEED_TEXT=$SEED_TEXT" -e "SEED_MS=$SEED_MS" -e "N20=$N20" -e "N50=$N50" -e "N80=$N80") ;;
+      VARS=(-e "SEED_TEXT=$SEED_TEXT" -e "SEED_MS=$SEED_MS" -e "N20=$N20" -e "N50=$N50" -e "N80=$N80" -e "SEED_STEP=500" -e "LEAD_IN=600") ;;
+    03c-*)
+      # the largest text size iOS offers, put back to the usual size straight after the flow, pass or fail
+      xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large || { echo "FAILED: could not set the text size"; FAILED=1; } ;;
   esac
   RAN=$((RAN + 1))
   # (the odd form keeps the Mac's bash 3.2 from calling an empty list unset)
@@ -131,6 +134,7 @@ for F in $FLOWS; do
     --test-output-dir="$OUT/$F" --debug-output="$OUT/$F/debug" --flatten-debug-output \
     --format=JUNIT --output="$OUT/$F.xml"
   CODE=$?
+  [ "${F#03c-}" != "$F" ] && { xcrun simctl ui "$UDID" content_size large || { echo "FAILED: could not put the text size back"; FAILED=1; }; }
   if [ $CODE -ne 0 ]; then
     FAILED=1
     echo "FAILED: $F (exit $CODE)."
@@ -185,7 +189,7 @@ PY
     case "$F" in
       01-*|02-*) break ;;
       08b-*|08e-*) check block off || true ;; # never leave the journal refusing saves for the flows after
-      03b-*) xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1; check unseed "$SEED_TEXT" || true ;; # nor the seeded entry in
+      03b-*) xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1; check unseed "$SEED_TEXT" "$OUT/seed-snapshot.json" || true ;; # nor the seeded entry in
     esac
     continue
   fi
@@ -208,10 +212,14 @@ PY
       # its length in whole seconds, rounded as the app rounds it (half up), for 03 to find on screen
       PAUSE_S="$(python3 -c 'import sqlite3, sys; g = sqlite3.connect(sys.argv[1]).execute("select max(f.t - e.t) from edits e join edits f on f.entry = e.entry and f.seq = e.seq + 1").fetchone()[0]; print(int(g / 1000 + 0.5))' "$(db)")" || PAUSE_S=""
       echo "Database: the long pause is stored as about $PAUSE_S s" ;;
+    03c-*)
+      # Leaving and coming back changed nothing stored.
+      inventory "$FIRST|1;" || FAILED=1
+      check rebuild || FAILED=1 ;;
     03b-*)
       # Watching changed nothing of the seeded entry; it is taken out, and the robot's own entry is as it was.
       xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
-      check unseed "$SEED_TEXT" || FAILED=1
+      check unseed "$SEED_TEXT" "$OUT/seed-snapshot.json" || FAILED=1
       inventory "$FIRST|1;" || FAILED=1
       check rebuild || FAILED=1 ;;
     03-*|04-*)
@@ -235,13 +243,16 @@ PY
       check rebuild || FAILED=1
       gone zanzibarquux plughwompy || FAILED=1 ;;
     05d-*)
-      # History back on: it starts from the text as it was ("All ok"), keeps the word typed and deleted after, and
-      # the words forgotten in 05b and never kept in 05c are still nowhere.
+      # History back on: it starts from the text as it was when turned on ("All ok offkept", typed while off), keeps
+      # the words typed and deleted after, before and after a relaunch, and the words forgotten in 05b and never kept
+      # in 05c are still nowhere.
       inventory "All ok|1;$FIRST|1;" || FAILED=1
-      check sql "select base, edits > 0, (select count(*) from edits e where e.entry = entries.id) = edits from entries where text = 'All ok'" "All ok|1|1;" || FAILED=1
+      check sql "select base, edits > 0, (select count(*) from edits e where e.entry = entries.id) = edits from entries where text = 'All ok'" "All ok offkept|1|1;" || FAILED=1
       check rebuild || FAILED=1
-      check states "All ok" "All ok zorbleplink" "All ok" || FAILED=1
+      check states "All ok offkept" "All ok offkept zorbleplink" "All ok offkept" "All ok offkept plinkwort" "All ok offkept" "All ok" || FAILED=1
       check deleted "zorbleplink" || FAILED=1
+      check deleted "plinkwort" || FAILED=1
+      check deleted "offkept" || FAILED=1
       gone zanzibarquux plughwompy || FAILED=1 ;;
     06-*)
       # "Forget how this was written" on the first entry: the text stays, nothing of how it was written does.
@@ -310,7 +321,7 @@ PY
       # and 08f are nowhere.
       inventory "All ok|0;$LATER|0;Asked plain|0;$FIRST|0;Kept too|0;Plain note|0;" || FAILED=1
       check sql "select count(*), (select sum(edits) from entries), (select count(*) from entries where base != '') from edits" "0|0|0;" || FAILED=1
-      gone xqzwvy frazzmink zorbleplink || FAILED=1 ;;
+      gone xqzwvy frazzmink zorbleplink offkept plinkwort || FAILED=1 ;;
     09-*)
       check sql "select (select count(*) from entries), (select count(*) from edits)" "0|0;" || FAILED=1
       gone "Asked note" "Plain note" "Saved later" "slept" "Asked plain" "Kept too" || FAILED=1
@@ -333,7 +344,7 @@ grep -n -i -E "fatal|exception|crash" "$OUT/app.log" | tail -40 || true
 if [ ! -s "$OUT/app.log" ]; then
   echo "FAILED: the app's log could not be collected, so it cannot be checked for what was written"; FAILED=1
 else
-  python3 "$HERE/scan_log.py" "$OUT/app.log" glumvortex zanzibarquux plughwompy qvxjkw wmbtfz xqzwvy kwomblefy frazzmink     "Saved later" || FAILED=1
+  python3 "$HERE/scan_log.py" "$OUT/app.log" glumvortex zanzibarquux plughwompy qvxjkw wmbtfz xqzwvy kwomblefy frazzmink zorbleplink offkept plinkwort "Saved later" || FAILED=1
 fi
 # Crash reports written since this run began (they can land a few seconds late).
 sleep 5

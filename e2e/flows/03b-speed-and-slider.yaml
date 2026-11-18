@@ -94,8 +94,11 @@ name: Speeds and the slider, measured
 # Each speed plays from the start (Play again at the end starts at 0:00) for a measured real-time window. The robot can
 # only add time between the two taps, so the clock reads at least speed x window, less the second lost to whole
 # seconds and one more for the app's first frame; and at most speed x the time the whole command took, plus one. A
-# window that took far longer than asked measures nothing, so it fails rather than passing loosely. The windows are
-# long enough that 1.5x fails 1x and 2x, 3x fails 2x and 4x, and 6x fails 4x, and even 4x stays well short of the end.
+# window whose taps ran more than 2.5 s over measures nothing, so it fails rather than passing loosely (a fixed
+# allowance, not a share: Codex re-judge 5). With 15, 15 and 12 s windows, even at the full allowance 1.5x fails 1x
+# and 2x, 3x fails 2x and 4x, and 6x fails 4x, and 4x stays well short of the 91 s end. The text shown must then be
+# exactly the keys the stored times put on the page by the paused clock: its length between the count at the start
+# and at the end of the clock's whole second (key i appears at LEAD_IN + i x SEED_STEP ms), and the seed's opening.
 - tapOn: "1×"
 - swipe:
     from:
@@ -107,7 +110,7 @@ name: Speeds and the slider, measured
 - tapOn:
     id: "play"
     repeat: 2
-    delay: 8000
+    delay: 15000
     waitToSettleTimeoutMs: 300
     retryTapIfNoChange: false
 - evalScript: ${output.took = Date.now() - output.t0}
@@ -118,13 +121,18 @@ name: Speeds and the slider, measured
 - copyTextFrom:
     id: "replay-clock"
 - evalScript: ${output.c = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
-- evalScript: ${console.log('1× played to ' + output.c + ' s in a 8000 ms window (the command took ' + output.took + ' ms)')}
-- assertTrue: ${output.took <= 8000 * 1.3}
-- assertTrue: ${output.c >= Math.floor(1 * 8000 / 1000) - 2}
+- evalScript: ${console.log('1× played to ' + output.c + ' s in a 15000 ms window (the command took ' + output.took + ' ms)')}
+- assertTrue: ${output.took <= 15000 + 2500}
+- assertTrue: ${output.c >= Math.floor(1 * 15000 / 1000) - 2}
 - assertTrue: ${output.c <= 1 * output.took / 1000 + 1}
 - copyTextFrom:
     id: "replay-page"
-- assertTrue: ${SEED_TEXT.indexOf(maestro.copiedText.replace(/^Text so far:[ ]?/, '')) == 0}
+- evalScript: ${output.tx = maestro.copiedText.replace(/^Text so far:[ ]?/, '')}
+- evalScript: ${output.lo = Math.min(SEED_TEXT.length, Math.max(0, Math.floor((output.c * 1000 - LEAD_IN) / SEED_STEP) + 1))}
+- evalScript: ${output.hi = Math.min(SEED_TEXT.length, Math.max(0, Math.floor((output.c * 1000 + 999 - LEAD_IN) / SEED_STEP) + 1))}
+- evalScript: ${console.log('1x paused at ' + output.c + ' s shows ' + output.tx.length + ' keys, the stored times say ' + output.lo + ' to ' + output.hi)}
+- assertTrue: ${output.tx.length >= output.lo && output.tx.length <= output.hi}
+- assertTrue: ${SEED_TEXT.indexOf(output.tx) == 0}
 - tapOn: "2×"
 - swipe:
     from:
@@ -136,7 +144,7 @@ name: Speeds and the slider, measured
 - tapOn:
     id: "play"
     repeat: 2
-    delay: 8000
+    delay: 15000
     waitToSettleTimeoutMs: 300
     retryTapIfNoChange: false
 - evalScript: ${output.took = Date.now() - output.t0}
@@ -147,13 +155,18 @@ name: Speeds and the slider, measured
 - copyTextFrom:
     id: "replay-clock"
 - evalScript: ${output.c = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
-- evalScript: ${console.log('2× played to ' + output.c + ' s in a 8000 ms window (the command took ' + output.took + ' ms)')}
-- assertTrue: ${output.took <= 8000 * 1.3}
-- assertTrue: ${output.c >= Math.floor(2 * 8000 / 1000) - 2}
+- evalScript: ${console.log('2× played to ' + output.c + ' s in a 15000 ms window (the command took ' + output.took + ' ms)')}
+- assertTrue: ${output.took <= 15000 + 2500}
+- assertTrue: ${output.c >= Math.floor(2 * 15000 / 1000) - 2}
 - assertTrue: ${output.c <= 2 * output.took / 1000 + 1}
 - copyTextFrom:
     id: "replay-page"
-- assertTrue: ${SEED_TEXT.indexOf(maestro.copiedText.replace(/^Text so far:[ ]?/, '')) == 0}
+- evalScript: ${output.tx = maestro.copiedText.replace(/^Text so far:[ ]?/, '')}
+- evalScript: ${output.lo = Math.min(SEED_TEXT.length, Math.max(0, Math.floor((output.c * 1000 - LEAD_IN) / SEED_STEP) + 1))}
+- evalScript: ${output.hi = Math.min(SEED_TEXT.length, Math.max(0, Math.floor((output.c * 1000 + 999 - LEAD_IN) / SEED_STEP) + 1))}
+- evalScript: ${console.log('2x paused at ' + output.c + ' s shows ' + output.tx.length + ' keys, the stored times say ' + output.lo + ' to ' + output.hi)}
+- assertTrue: ${output.tx.length >= output.lo && output.tx.length <= output.hi}
+- assertTrue: ${SEED_TEXT.indexOf(output.tx) == 0}
 - tapOn: "4×"
 - swipe:
     from:
@@ -165,7 +178,7 @@ name: Speeds and the slider, measured
 - tapOn:
     id: "play"
     repeat: 2
-    delay: 6000
+    delay: 12000
     waitToSettleTimeoutMs: 300
     retryTapIfNoChange: false
 - evalScript: ${output.took = Date.now() - output.t0}
@@ -176,13 +189,18 @@ name: Speeds and the slider, measured
 - copyTextFrom:
     id: "replay-clock"
 - evalScript: ${output.c = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
-- evalScript: ${console.log('4× played to ' + output.c + ' s in a 6000 ms window (the command took ' + output.took + ' ms)')}
-- assertTrue: ${output.took <= 6000 * 1.3}
-- assertTrue: ${output.c >= Math.floor(4 * 6000 / 1000) - 2}
+- evalScript: ${console.log('4× played to ' + output.c + ' s in a 12000 ms window (the command took ' + output.took + ' ms)')}
+- assertTrue: ${output.took <= 12000 + 2500}
+- assertTrue: ${output.c >= Math.floor(4 * 12000 / 1000) - 2}
 - assertTrue: ${output.c <= 4 * output.took / 1000 + 1}
 - copyTextFrom:
     id: "replay-page"
-- assertTrue: ${SEED_TEXT.indexOf(maestro.copiedText.replace(/^Text so far:[ ]?/, '')) == 0}
+- evalScript: ${output.tx = maestro.copiedText.replace(/^Text so far:[ ]?/, '')}
+- evalScript: ${output.lo = Math.min(SEED_TEXT.length, Math.max(0, Math.floor((output.c * 1000 - LEAD_IN) / SEED_STEP) + 1))}
+- evalScript: ${output.hi = Math.min(SEED_TEXT.length, Math.max(0, Math.floor((output.c * 1000 + 999 - LEAD_IN) / SEED_STEP) + 1))}
+- evalScript: ${console.log('4x paused at ' + output.c + ' s shows ' + output.tx.length + ' keys, the stored times say ' + output.lo + ' to ' + output.hi)}
+- assertTrue: ${output.tx.length >= output.lo && output.tx.length <= output.hi}
+- assertTrue: ${SEED_TEXT.indexOf(output.tx) == 0}
 - tapOn: "1×"
 - takeScreenshot: 05c-replay-measured
 - stopApp

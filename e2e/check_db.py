@@ -8,9 +8,9 @@
     python3 check_db.py <journal.db> dump <file>       every field of every entry and edit, kept for later
     python3 check_db.py <journal.db> same <file> [--without <text>...]   all of it unchanged (bar entries deleted on purpose)
 
-    python3 check_db.py <journal.db> seed <text> <ms>  (app stopped) adds an entry typed one key every <ms>, history kept
+    python3 check_db.py <journal.db> seed <text> <ms> <snapshot.json>  (app stopped) adds an entry typed one key every <ms>, history kept
     python3 check_db.py <journal.db> points <text> <fraction>...   where its replay stands at those shares of its length
-    python3 check_db.py <journal.db> unseed <text>     (app stopped) removes it again, and checks it was untouched
+    python3 check_db.py <journal.db> unseed <text> <snapshot.json>     (app stopped) removes it again, and checks it was untouched
 
 Positions in the stored edits are JavaScript (UTF-16) units, so the rebuild works in UTF-16 too.
 """
@@ -116,6 +116,13 @@ def seed_rows(text, step):
     return [(SEED_ID, i, SEED_T0 + i * step, i, '', ch) for i, ch in enumerate(text)]
 
 
+def seed_snapshot(con):
+    """Every column of the seeded entry and of each of its edits, as stored."""
+    entry = con.execute('select * from entries where id = ?', (SEED_ID,)).fetchone()
+    edits = con.execute('select * from edits where entry = ? order by seq', (SEED_ID,)).fetchall()
+    return {'entry': list(entry) if entry else [], 'edits': [list(e) for e in edits]}
+
+
 def seeded(db, cmd, args):
     """A long replay of known length, so the speeds and the slider can be measured to well under a second (Codex
     re-judge 4: on the robot's own 7 s entry, whole-second clocks let 1.5x, 3x and 6x pass, and the length depended on
@@ -133,6 +140,10 @@ def seeded(db, cmd, args):
             con.execute('insert into entries (id, created, updated, text, history, base, edits, lastT) values (?, ?, ?, ?, 1, ?, ?, ?)',
                         (SEED_ID, now, now, text, '', len(rows), rows[-1][2]))
             con.executemany('insert into edits (entry, seq, t, at, rm, ins) values (?, ?, ?, ?, ?, ?)', rows)
+        # Every field as stored, kept outside the app's data: unseed compares against this, not against rules worked out
+        # again from what it finds (Codex re-judge 5: halved gaps and changed times passed that way).
+        with open(args[2], 'w') as f:
+            json.dump(seed_snapshot(con), f)
         print(f'Database: seeded a replay of {len(rows)} keys, one every {step} ms')
         return 0
     if cmd == 'points':
@@ -149,15 +160,19 @@ def seeded(db, cmd, args):
         print(' '.join(out))
         return 0
     if cmd == 'unseed':
-        got = con.execute('select seq, t, at, rm, ins from edits where entry = ? order by seq', (SEED_ID,)).fetchall()
-        row = con.execute('select text, history, base, edits from entries where id = ?', (SEED_ID,)).fetchone()
+        got = seed_snapshot(con)
         with con:
             con.execute('delete from edits where entry = ?', (SEED_ID,))
             con.execute('delete from entries where id = ?', (SEED_ID,))
-        step = (got[1][1] - got[0][1]) if len(got) > 1 else 0
-        want = [tuple(x[1:]) for x in seed_rows(text, step)]
-        if row != (text, 1, '', len(want)) or [tuple(g) for g in got] != want:
-            print('FAILED: watching the seeded replay changed it')
+        try:
+            with open(args[1]) as f:
+                want = json.load(f)
+        except OSError:
+            print('FAILED: no snapshot of the seeded replay to compare with')
+            return 1
+        if got != want or not want['entry'] or text not in want['entry']:
+            bad = [k for k in ('entry', 'edits') if got.get(k) != want.get(k)]
+            print(f'FAILED: watching the seeded replay changed it ({", ".join(bad) or "it is not the seeded text"})')
             return 1
         print('Database: the seeded replay was left exactly as seeded, and is removed (ok)')
         return 0

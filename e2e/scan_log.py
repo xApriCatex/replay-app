@@ -9,7 +9,9 @@ Three kinds of leak are looked for:
     read in order, spell the word (only the whole word is looked for there, since single letters are common). They are
     read two ways: across the whole log, and per kind of line (a line with its single letters and digits blanked out),
     one stream per place on the line, so a key log is still caught when every line also has some other lone letter
-    ("Replay [I] key=g") or unrelated lone letters fall between the keys (Codex re-judge 4);
+    ("Replay [I] key=g") or unrelated lone letters fall between the keys (Codex re-judge 4); and a third way, per
+    what stands right next to the letter ("key=" before it), so a line whose header changes every time (thread ids
+    in hex) cannot split the keys into streams of one (Codex re-judge 5);
   - a phrase of ordinary words is searched whole (and one key at a time without its spaces).
 """
 import re
@@ -31,6 +33,9 @@ def scan(lines, words):
         kind = re.sub(r'[0-9]+', '#', LONE.sub('?', line))
         for k, m in enumerate(ms):
             streams.setdefault((kind, k), []).append(m.group(1))
+            before = re.search(r'(\S{0,12})$', line[:m.start()]).group(1)
+            after = re.match(r'\S{0,12}', line[m.end():]).group(0)
+            streams.setdefault(('next to', re.sub(r'[0-9]+', '#', before), re.sub(r'[0-9]+', '#', after)), []).append(m.group(1))
     lone_streams = [lone] + [''.join(v) for v in streams.values()]
     found = []
     for w in words:
@@ -62,6 +67,10 @@ def selftest():
         'one key at a time, other lone letters between the keys': (
             [x for c in 'xqzwvy' for x in (f'2026-11-18 04:00:0{int(c in "xz")} Replay key={c}', 'state a -> b', 'mode X')],
             True),
+        'one key at a time, under a header that changes every line': (
+            noise[:300] + [f'Replay[{100 + i}:{h}] [I] key={c}' for i, (c, h) in
+                           enumerate(zip('glumvortex', ['abc', 'f0e', 'dd1', 'beef', 'a2', 'cafe', 'e9', 'b7c', 'ace', 'fed']))]
+            + noise[300:], True),
         'unrelated lone letters only': (
             noise + [f'Replay [I] step {i} of {c}' for i, c in enumerate('abcdefgh' * 40)], False),
     }

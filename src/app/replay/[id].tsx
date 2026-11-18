@@ -28,8 +28,6 @@ export default function ReplayScreen() {
   const [still, setStill] = useState(false);
   // Set while stepping: exactly how many edits are shown, so edits that share a moment are each a step of their own.
   const [step, setStep] = useState<number | null>(null);
-  // While the slider is held the page does not scroll: a sideways drag that wanders a little up or down was taken over
-  // by the page and cancelled, leaving the slider where the finger first landed (robot run 12).
   const msRef = useRef(0);
   useEffect(() => { msRef.current = ms; }, [ms]);
 
@@ -95,8 +93,8 @@ export default function ReplayScreen() {
       <View style={st.dock}>
         <Scrubber tl={tl} ms={ms} onSeek={m => { setPlaying(false); setStep(null); setMs(m); }} onStep={d => goTo(f.n + d)} />
         <View style={st.clockRow}>
-          <Text style={st.clock} testID="replay-clock">{clock(ms)} / {clock(tl.duration)}</Text>
-          <Muted>Written over {span(tl.realDuration)}{tl.sittings > 1 ? `, ${tl.sittings} sittings` : ''}</Muted>
+          <Text style={st.clock} testID="replay-clock" maxFontSizeMultiplier={DOCK_MAX}>{clock(ms)} / {clock(tl.duration)}</Text>
+          <Muted maxFontSizeMultiplier={DOCK_MAX}>Written over {span(tl.realDuration)}{tl.sittings > 1 ? `, ${tl.sittings} sittings` : ''}</Muted>
         </View>
         <View style={st.controls}>
           <Ctl label="Back one step" glyph="‹" onPress={() => goTo(f.n - 1)} testID="step-back" />
@@ -150,12 +148,16 @@ function render(text: string, ghosts: ReturnType<Timeline['frame']>['ghosts'], c
   return out;
 }
 
+// The fixed bar under the page grows with the reader's text size only so far, as media players' bars do: past that it
+// would push the writing itself off a small screen (Codex re-judge 5). The page's own text grows without limit.
+const DOCK_MAX = 1.6;
+
 function Ctl({ label, glyph, onPress, testID, wide }: { label: string; glyph: string; onPress: () => void; testID: string; wide?: boolean }) {
   const st = useSt();
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} testID={testID}
       style={({ pressed }) => [st.ctl, wide && st.ctlWide, pressed && { opacity: 0.7 }]}>
-      <Text style={[st.ctlText, wide && st.ctlTextWide]}>{glyph}</Text>
+      <Text style={[st.ctlText, wide && st.ctlTextWide]} maxFontSizeMultiplier={DOCK_MAX}>{glyph}</Text>
     </Pressable>
   );
 }
