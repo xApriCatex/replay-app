@@ -50,17 +50,18 @@ name: The replay plays, pauses, steps and seeks
 # Where a tap on the slider lands, and each speed, are measured in 03b on a long replay of known length (Codex
 # re-judge 4: this entry is too short for whole-second clocks to tell 1.5x from 1x).
 # Dragged right it reaches the end (the whole text, and the button offers to play again); dragged left, the start.
+# The robot's own sideways swipe from the slider stops at 10% and 90% of the screen, short of the track's ends
+# (run 16: step 44 of 44 at 0:09 of 0:10), so drags to an end run from the middle to past that end, on the
+# slider's row (y 84%: the bar sits at the foot of the screen on this phone; a miss fails the next check).
 - swipe:
-    from:
-      id: "scrubber"
-    direction: RIGHT
+    start: "50%, 84%"
+    end: "99%, 84%"
     duration: 800
 - assertVisible: "Play again"
 - assertVisible: "Text so far: I am fine\\. Then I slept\\."
 - swipe:
-    from:
-      id: "scrubber"
-    direction: LEFT
+    start: "50%, 84%"
+    end: "1%, 84%"
     duration: 800
 - copyTextFrom:
     id: "replay-clock"
@@ -69,9 +70,8 @@ name: The replay plays, pauses, steps and seeks
 # Forward from the start to the long pause, one step at a time: the text is "I am" and the pause is named with the
 # length that was stored. Checked by stepping, not while playing: the banner shows for 1.5 s (run 2).
 - swipe:
-    from:
-      id: "scrubber"
-    direction: LEFT
+    start: "50%, 84%"
+    end: "1%, 84%"
     duration: 800
 - repeat:
     times: 60

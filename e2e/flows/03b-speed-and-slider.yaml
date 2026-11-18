@@ -100,10 +100,12 @@ name: Speeds and the slider, measured
 # exactly the keys the stored times put on the page by the paused clock: its length between the count at the start
 # and at the end of the clock's whole second (key i appears at LEAD_IN + i x SEED_STEP ms), and the seed's opening.
 - tapOn: "1×"
+# The robot's own sideways swipe from the slider stops at 10% and 90% of the screen, short of the track's ends
+# (run 16: step 44 of 44 at 0:09 of 0:10), so drags to an end run from the middle to past that end, on the
+# slider's row (y 84%: the bar sits at the foot of the screen on this phone; a miss fails the next check).
 - swipe:
-    from:
-      id: "scrubber"
-    direction: RIGHT
+    start: "50%, 84%"
+    end: "99%, 84%"
     duration: 800
 - assertVisible: "Play again"
 - evalScript: ${output.t0 = Date.now()}
@@ -135,9 +137,8 @@ name: Speeds and the slider, measured
 - assertTrue: ${SEED_TEXT.indexOf(output.tx) == 0}
 - tapOn: "2×"
 - swipe:
-    from:
-      id: "scrubber"
-    direction: RIGHT
+    start: "50%, 84%"
+    end: "99%, 84%"
     duration: 800
 - assertVisible: "Play again"
 - evalScript: ${output.t0 = Date.now()}
@@ -169,9 +170,8 @@ name: Speeds and the slider, measured
 - assertTrue: ${SEED_TEXT.indexOf(output.tx) == 0}
 - tapOn: "4×"
 - swipe:
-    from:
-      id: "scrubber"
-    direction: RIGHT
+    start: "50%, 84%"
+    end: "99%, 84%"
     duration: 800
 - assertVisible: "Play again"
 - evalScript: ${output.t0 = Date.now()}
