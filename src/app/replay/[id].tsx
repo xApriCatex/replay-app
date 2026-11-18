@@ -30,7 +30,6 @@ export default function ReplayScreen() {
   const [step, setStep] = useState<number | null>(null);
   // While the slider is held the page does not scroll: a sideways drag that wanders a little up or down was taken over
   // by the page and cancelled, leaving the slider where the finger first landed (robot run 12).
-  const [dragging, setDragging] = useState(false);
   const msRef = useRef(0);
   useEffect(() => { msRef.current = ms; }, [ms]);
 
@@ -89,7 +88,24 @@ export default function ReplayScreen() {
   };
 
   return (
-    <Screen edges={['left', 'right', 'bottom']} scrollEnabled={!dragging}>
+    // The slider, clock and buttons sit in a bar of their own under the text, outside the page's scrolling, as in a
+    // media player: inside it, the page's own scrolling took a sideways drag over part-way (robot runs 11-13; turning
+    // scrolling off while held came too late, after the drag had started). Long text scrolls above them.
+    <Screen edges={['left', 'right', 'bottom']} footer={
+      <View style={st.dock}>
+        <Scrubber tl={tl} ms={ms} onSeek={m => { setPlaying(false); setStep(null); setMs(m); }} onStep={d => goTo(f.n + d)} />
+        <View style={st.clockRow}>
+          <Text style={st.clock} testID="replay-clock">{clock(ms)} / {clock(tl.duration)}</Text>
+          <Muted>Written over {span(tl.realDuration)}{tl.sittings > 1 ? `, ${tl.sittings} sittings` : ''}</Muted>
+        </View>
+        <View style={st.controls}>
+          <Ctl label="Back one step" glyph="‹" onPress={() => goTo(f.n - 1)} testID="step-back" />
+          <Ctl label={playing ? 'Pause' : atEnd ? 'Play again' : 'Play'} glyph={playing ? 'Pause' : atEnd ? 'Again' : 'Play'} onPress={toggle}
+            testID="play" wide />
+          <Ctl label="Forward one step" glyph="›" onPress={() => goTo(f.n + 1)} testID="step-forward" />
+        </View>
+      </View>
+    }>
       <View style={st.page} accessible accessibilityLabel={`Text so far: ${f.text || 'empty'}`} testID="replay-page">
         <Text style={st.text} testID="replay-text">
           {render(f.text, f.ghosts, f.caret, playing || !atEnd, still, st, c.ghost)}
@@ -98,18 +114,6 @@ export default function ReplayScreen() {
       <Text style={st.banner} accessibilityLiveRegion="polite" testID="replay-banner">
         {banner ? (banner.kind === 'sitting' ? `Later, after ${span(banner.real)}` : `Paused ${span(banner.real)}`) : ' '}
       </Text>
-      <Scrubber tl={tl} ms={ms} onSeek={m => { setPlaying(false); setStep(null); setMs(m); }} onStep={d => goTo(f.n + d)}
-        onHold={setDragging} />
-      <View style={st.clockRow}>
-        <Text style={st.clock} testID="replay-clock">{clock(ms)} / {clock(tl.duration)}</Text>
-        <Muted>Written over {span(tl.realDuration)}{tl.sittings > 1 ? `, ${tl.sittings} sittings` : ''}</Muted>
-      </View>
-      <View style={st.controls}>
-        <Ctl label="Back one step" glyph="‹" onPress={() => goTo(f.n - 1)} testID="step-back" />
-        <Ctl label={playing ? 'Pause' : atEnd ? 'Play again' : 'Play'} glyph={playing ? 'Pause' : atEnd ? 'Again' : 'Play'} onPress={toggle}
-          testID="play" wide />
-        <Ctl label="Forward one step" glyph="›" onPress={() => goTo(f.n + 1)} testID="step-forward" />
-      </View>
       <Chips>
         {SPEEDS.map(s => <Chip key={s} label={`${s}×`} on={speed === s} onPress={() => setSpeed(s)} hint={`Plays at ${s} times speed`} />)}
       </Chips>
@@ -157,8 +161,8 @@ function Ctl({ label, glyph, onPress, testID, wide }: { label: string; glyph: st
 }
 
 /** The slider: drag or tap to move through the writing; ticks show long pauses and new sittings. */
-function Scrubber({ tl, ms, onSeek, onStep, onHold }: {
-  tl: Timeline; ms: number; onSeek: (ms: number) => void; onStep: (d: number) => void; onHold: (held: boolean) => void;
+function Scrubber({ tl, ms, onSeek, onStep }: {
+  tl: Timeline; ms: number; onSeek: (ms: number) => void; onStep: (d: number) => void;
 }) {
   const st = useSt();
   const w = useRef(1);
@@ -174,14 +178,11 @@ function Scrubber({ tl, ms, onSeek, onStep, onHold }: {
       // locationX is measured from whatever view is under the finger, so once a drag leaves the slider it is wrong
       // (dragging past the end stopped short: robot run 11). The slider's own left edge is fixed at the first touch.
       onResponderGrant={e => {
-        onHold(true);
         left.current = e.nativeEvent.pageX - e.nativeEvent.locationX;
         seek(e.nativeEvent.locationX);
       }}
       onResponderMove={e => seek(e.nativeEvent.pageX - left.current)}
       onResponderTerminationRequest={() => false}
-      onResponderRelease={() => onHold(false)}
-      onResponderTerminate={() => onHold(false)}
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel="Position in the writing"
@@ -215,6 +216,8 @@ const useSt = themed(c => StyleSheet.create({
   clockRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: S.s },
   clock: { fontFamily: F.sans, fontSize: 15, color: c.text, ...NUM },
   controls: { flexDirection: 'row', gap: S.s },
+  dock: { paddingHorizontal: S.m, paddingTop: S.s, paddingBottom: S.s, gap: S.s, maxWidth: 640, width: '100%', alignSelf: 'center',
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line, backgroundColor: c.bg },
   ctl: { minHeight: 50, minWidth: 56, borderRadius: 14, borderWidth: 1, borderColor: c.line, backgroundColor: c.card, alignItems: 'center',
     justifyContent: 'center' },
   ctlWide: { flex: 1, backgroundColor: c.accent, borderColor: c.accent },
