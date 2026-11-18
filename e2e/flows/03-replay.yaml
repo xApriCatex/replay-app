@@ -82,11 +82,18 @@ name: The replay plays, pauses, steps and seeks
 - assertVisible: "Paused \\d+ s"
 - assertVisible: "Text so far: I am ?"
 - takeScreenshot: 05-replay-pause
-# Play, then pause: once paused, the clock and text hold still for 3 s.
+# Play, then pause: once paused, the clock and text hold still for 3 s. The second tap must not wait for the screen
+# to settle (it never does while playing): a late tap would land at the end and start it over (run 4).
 - tapOn:
     id: "play"
 - tapOn:
     id: "play"
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Play"
+    timeout: 5000
+- assertNotVisible: "Play again"
 - copyTextFrom:
     id: "replay-clock"
 - evalScript: ${output.paused = maestro.copiedText}

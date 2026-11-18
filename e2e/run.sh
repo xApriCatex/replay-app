@@ -134,7 +134,21 @@ except Exception as e:
     DBF="$(db)"
     [ -n "$DBF" ] && echo "Entries in the journal now: $(python3 -c 'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute("select text from entries").fetchall())' "$DBF" 2>&1)"
     # The installed bundle is named after the app id, the program inside it after the app.
-    PID="$(pgrep -f "$NAME.app/" | head -1)"
+    # Which step of the flow failed, and the three before it (Maestro's own record, so the log alone says where).
+    python3 - "$OUT/$F/debug" <<'PY' || true
+import json, sys
+from pathlib import Path
+for p in sorted(Path(sys.argv[1]).glob('commands*.json')):
+    steps = json.loads(p.read_text())
+    for i, s in enumerate(steps):
+        st = (s.get('metadata') or {}).get('status')
+        if st == 'FAILED':
+            print('Failed step %d: %s' % (i + 1, json.dumps(s.get('command'))[:300]))
+            for b in steps[max(0, i - 3):i]:
+                print('  after: %s' % json.dumps(b.get('command'))[:200])
+PY
+    # The program sits inside a bundle named after the app id: .../app.replayjournal-123.app/Replay
+    PID="$(pgrep -f "\.app/$NAME\$" | head -1)"
     if [ -n "$PID" ]; then
       sample "$PID" 3 -file "$OUT/$F-where-the-app-stood.txt" 2>&1 | tail -2 || true
     else
