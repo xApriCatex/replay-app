@@ -26,6 +26,10 @@ name: History back on
     id: "editor"
 - inputText: " offkept"
 - waitForAnimationToEnd
+- copyTextFrom:
+    id: "editor"
+- evalScript: ${console.log('05d typed while off, text is [' + maestro.copiedText + ']')}
+- assertTrue: ${maestro.copiedText == 'All ok offkept'}
 - tapOn:
     id: "history-toggle"
 - extendedWaitUntil:
@@ -36,6 +40,10 @@ name: History back on
 - inputText: " zorbleplink"
 - eraseText: 12
 - waitForAnimationToEnd
+- copyTextFrom:
+    id: "editor"
+- evalScript: ${console.log('05d after the made-up word, text is [' + maestro.copiedText + ']')}
+- assertTrue: ${maestro.copiedText == 'All ok offkept'}
 - stopApp
 # Still on after the app is started again.
 - runFlow: ../sub/launch.yaml
@@ -57,8 +65,18 @@ name: History back on
 - tapOn:
     id: "editor"
 - inputText: " plinkwort"
-- eraseText: 10
-- eraseText: 8
 - waitForAnimationToEnd
+- copyTextFrom:
+    id: "editor"
+- evalScript: ${console.log('05d after the relaunch, text is [' + maestro.copiedText + ']')}
+- assertTrue: ${maestro.copiedText == 'All ok offkept plinkwort'}
+# One erase of both words: the robot's second erase in a row emptied the whole entry on run 15. The app still stores
+# each delete key as its own change, so the history passes "All ok offkept" on the way down.
+- eraseText: 18
+- waitForAnimationToEnd
+- copyTextFrom:
+    id: "editor"
+- evalScript: ${console.log('05d at the end, text is [' + maestro.copiedText + ']')}
+- assertTrue: ${maestro.copiedText == 'All ok'}
 - takeScreenshot: 10b-history-back-on
 - stopApp
