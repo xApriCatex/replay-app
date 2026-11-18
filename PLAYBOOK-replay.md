@@ -138,6 +138,14 @@ marked "copy" goes into the full build, which happens only if the prototype pass
   - Test real undo and redo, including shake to undo.
 - Japanese and Chinese typing (marked text) would create half-made records. We support English only at first,
   so we set it aside and write it down as a known limit.
+- **Settled 2026-11-18 (commit 6bd850d):** React Native's `onChange` already carries the cursor read from the text
+  box at the moment of the change (Fabric, iOS and Android), so each change is placed by its own cursor and saved at
+  once. Six rounds of matching separate cursor reports to changes were deleted. Codex re-read 7 (run
+  20261118-004015) found two cases where that cursor is not the end of the edit: iOS marked text (cursor inside a
+  composition) and Android undo (cursor restored after the change). Both only shift which of several identical
+  letters the replay highlights; the saved text and every replayed frame of text are the same. Verdict: known
+  limit, not fixed. The fix (a native module reporting the replaced range) is out of scope until marked-text
+  languages or Android ship.
 - **Storage:** an entry is its final text plus an edit list. A full copy every 200 edits lets the slider jump
   quickly. Everything stays on the phone; "Data Not Collected" still needs the library audit before submit.
 - **Privacy is part of the product.** Deleted words are often the most private part of a journal. Each entry
