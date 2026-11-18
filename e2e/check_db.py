@@ -5,6 +5,12 @@
     python3 check_db.py <journal.db> absent <word>...   no trace of these words in the file or its logs on disk
     python3 check_db.py <journal.db> deleted <word>     the word was deleted along the way in some kept history
     python3 check_db.py <journal.db> states <text>...   some kept history passes through these texts, in this order
+    python3 check_db.py <journal.db> dump <file>       every field of every entry and edit, kept for later
+    python3 check_db.py <journal.db> same <file> [--without <text>...]   all of it unchanged (bar entries deleted on purpose)
+
+    python3 check_db.py <journal.db> seed <text> <ms>  (app stopped) adds an entry typed one key every <ms>, history kept
+    python3 check_db.py <journal.db> points <text> <fraction>...   where its replay stands at those shares of its length
+    python3 check_db.py <journal.db> unseed <text>     (app stopped) removes it again, and checks it was untouched
 
 Positions in the stored edits are JavaScript (UTF-16) units, so the rebuild works in UTF-16 too.
 """
@@ -99,8 +105,68 @@ def rebuild(con):
     return 0
 
 
+# The replay's own rule, written down here from the app's description, not taken from its code: the first key shows
+# after a 0.6 s lead-in, each gap of up to 3 s plays at its real length, and the replay ends 1.4 s after the last key.
+LEAD_IN, PAUSE_LONG, TAIL = 600, 3000, 1400
+SEED_ID = 'robot-seed'
+SEED_T0 = 1_700_000_000_000
+
+
+def seed_rows(text, step):
+    return [(SEED_ID, i, SEED_T0 + i * step, i, '', ch) for i, ch in enumerate(text)]
+
+
+def seeded(db, cmd, args):
+    """A long replay of known length, so the speeds and the slider can be measured to well under a second (Codex
+    re-judge 4: on the robot's own 7 s entry, whole-second clocks let 1.5x, 3x and 6x pass, and the length depended on
+    how fast the robot typed)."""
+    text = args[0]
+    con = sqlite3.connect(db, timeout=10)
+    if cmd == 'seed':
+        step = int(args[1])
+        assert 0 < step <= PAUSE_LONG
+        rows = seed_rows(text, step)
+        with con:
+            con.execute('delete from edits where entry = ?', (SEED_ID,))
+            con.execute('delete from entries where id = ?', (SEED_ID,))
+            now = int(time.time() * 1000)
+            con.execute('insert into entries (id, created, updated, text, history, base, edits, lastT) values (?, ?, ?, ?, 1, ?, ?, ?)',
+                        (SEED_ID, now, now, text, '', len(rows), rows[-1][2]))
+            con.executemany('insert into edits (entry, seq, t, at, rm, ins) values (?, ?, ?, ?, ?, ?)', rows)
+        print(f'Database: seeded a replay of {len(rows)} keys, one every {step} ms')
+        return 0
+    if cmd == 'points':
+        ts = [r[0] for r in con.execute('select e.t from edits e join entries n on n.id = e.entry where n.text = ? order by e.seq', (text,))]
+        if not ts:
+            print('FAILED: no seeded entry to measure')
+            return 1
+        play = [LEAD_IN]
+        for a, b in zip(ts, ts[1:]):
+            assert b - a <= PAUSE_LONG
+            play.append(play[-1] + (b - a))
+        dur = play[-1] + TAIL
+        out = [str(int(dur))] + [str(sum(1 for x in play if x <= float(f) * dur)) for f in args[1:]]
+        print(' '.join(out))
+        return 0
+    if cmd == 'unseed':
+        got = con.execute('select seq, t, at, rm, ins from edits where entry = ? order by seq', (SEED_ID,)).fetchall()
+        row = con.execute('select text, history, base, edits from entries where id = ?', (SEED_ID,)).fetchone()
+        with con:
+            con.execute('delete from edits where entry = ?', (SEED_ID,))
+            con.execute('delete from entries where id = ?', (SEED_ID,))
+        step = (got[1][1] - got[0][1]) if len(got) > 1 else 0
+        want = [tuple(x[1:]) for x in seed_rows(text, step)]
+        if row != (text, 1, '', len(want)) or [tuple(g) for g in got] != want:
+            print('FAILED: watching the seeded replay changed it')
+            return 1
+        print('Database: the seeded replay was left exactly as seeded, and is removed (ok)')
+        return 0
+
+
 def main():
     db, cmd, *args = sys.argv[1:]
+    if cmd in ('seed', 'points', 'unseed'):
+        return seeded(db, cmd, args)
     con = sqlite3.connect(f'file:{db}?mode=ro', uri=True)
     if cmd == 'rebuild':
         return rebuild(con)
@@ -215,6 +281,19 @@ def main():
             print(f'Database: kept {len(rows["entries"])} entries and {len(rows["edits"])} edits to compare with later')
             return 0
         before = json.loads(f.read_text())
+        # same <file> --without <text>...: the entries with these texts were deleted on purpose; they and their edits
+        # are left out of the earlier copy, and everything else must still be exactly so (after deleting one entry the
+        # others' histories must be untouched, not only still rebuild: Codex re-judge 4).
+        drop = args[2:] if args[1:2] == ['--without'] else []
+        if drop:
+            cols = [d[0] for d in con.execute('select * from entries limit 0').description]
+            ids = {r[cols.index('id')] for r in before['entries'] if r[cols.index('text')] in drop}
+            if len(ids) != len(drop):
+                print(f'FAILED: the earlier copy has {len(ids)} entries with the texts {drop}, needed {len(drop)}')
+                return 1
+            ecols = [d[0] for d in con.execute('select * from edits limit 0').description]
+            before['entries'] = [r for r in before['entries'] if r[cols.index('id')] not in ids]
+            before['edits'] = [r for r in before['edits'] if r[ecols.index('entry')] not in ids]
         bad = []
         for table in ('entries', 'edits'):
             a, b = [json.dumps(r) for r in before[table]], [json.dumps(r) for r in rows[table]]
@@ -226,7 +305,7 @@ def main():
             print('FAILED: the journal changed: ' + '; '.join(bad))
             return 1
         print(f'Database: every field of all {len(rows["entries"])} entries and all {len(rows["edits"])} edits '
-              'is exactly as before (ok)')
+              'is exactly as before' + (f' (leaving out {drop})' if drop else '') + ' (ok)')
         return 0
     if cmd == 'block':
         # block on|entry|off: "on" makes the journal refuse new history, the way a full or failing disk would; "entry"

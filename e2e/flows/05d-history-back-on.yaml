@@ -1,0 +1,52 @@
+# History turned back on for an entry that had it off (Codex re-judge 4: only turning it off was tested). It starts
+# from the text as it is, keeps a made-up word typed and deleted after that, and is still on after a relaunch;
+# run.sh checks the stored start text, that the new history rebuilds the text, and that it holds the deleted word.
+appId: app.replayjournal
+name: History back on
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn: ".*All ok.*"
+- extendedWaitUntil:
+    visible:
+      id: "continue"
+    timeout: 15000
+- tapOn:
+    id: "continue"
+- extendedWaitUntil:
+    visible:
+      id: "editor"
+    timeout: 15000
+- assertVisible: "History off"
+- tapOn:
+    id: "history-toggle"
+- extendedWaitUntil:
+    visible: "History on"
+    timeout: 10000
+- tapOn:
+    id: "editor"
+- inputText: " zorbleplink"
+- eraseText: 12
+- waitForAnimationToEnd
+- stopApp
+# Still on after the app is started again.
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn: ".*All ok.*"
+- extendedWaitUntil:
+    visible:
+      id: "continue"
+    timeout: 15000
+- tapOn:
+    id: "continue"
+- extendedWaitUntil:
+    visible:
+      id: "editor"
+    timeout: 15000
+- assertVisible: "History on"
+- takeScreenshot: 10b-history-back-on
+- stopApp

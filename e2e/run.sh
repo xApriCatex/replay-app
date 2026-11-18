@@ -86,7 +86,7 @@ gone() { check absent --root "$(data_dir)" "$@"; }
 
 # The flows, in order. Every one must exist and run, and every one has its stored-data check below: a flow that is
 # missing, extra or unchecked fails the run (Codex review of run 3: a deleted flow used to vanish silently).
-FLOWS="01-consent 02-write 03-replay 04-marks-and-details 05a-history-kept 05b-history-off 05c-typed-while-off 06-forget
+FLOWS="01-consent 02-write 03-replay 03b-speed-and-slider 04-marks-and-details 05a-history-kept 05b-history-off 05c-typed-while-off 05d-history-back-on 06-forget
 07-ask-and-text-only 08-relaunch-and-continue 08b-save-fails 08c-save-recovers 08d-done-after-recovery 08e-half-save-fails
 08f-more-history 09a-delete-cancel 09a-delete-one 09b-forget-all-cancel 09c-forget-all 09-delete-everything"
 FAILED=0
@@ -96,6 +96,9 @@ done
 FIRST="I am fine. Then I slept."
 LATER="Asked note, again. Saved later. More."
 PAUSE_S=""
+# 03b's long replay of known length: 180 keys, one every half second, put straight into the journal with the app
+# stopped (the app reads the journal afresh each time a screen opens), and taken out again after.
+SEED_TEXT="$(python3 -c "print(('Steady seeded line, ' * 9)[:180])")"
 RAN=0
 for F in $FLOWS; do
   FLOW="$HERE/flows/$F.yaml"
@@ -115,6 +118,12 @@ for F in $FLOWS; do
     03-*)
       if [ -z "$PAUSE_S" ]; then echo "FAILED: the stored pause was not measured after 02"; FAILED=1; PAUSE_S=0; fi
       VARS=(-e "PAUSE_S=$PAUSE_S") ;;
+    03b-*)
+      xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+      check seed "$SEED_TEXT" 500 || FAILED=1
+      read -r SEED_MS N20 N50 N80 <<< "$(check points "$SEED_TEXT" 0.2 0.5 0.8)"
+      echo "Seeded replay: $SEED_MS ms; keys shown at 20/50/80%: $N20 $N50 $N80"
+      VARS=(-e "SEED_TEXT=$SEED_TEXT" -e "SEED_MS=$SEED_MS" -e "N20=$N20" -e "N50=$N50" -e "N80=$N80") ;;
   esac
   RAN=$((RAN + 1))
   # (the odd form keeps the Mac's bash 3.2 from calling an empty list unset)
@@ -176,6 +185,7 @@ PY
     case "$F" in
       01-*|02-*) break ;;
       08b-*|08e-*) check block off || true ;; # never leave the journal refusing saves for the flows after
+      03b-*) xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1; check unseed "$SEED_TEXT" || true ;; # nor the seeded entry in
     esac
     continue
   fi
@@ -198,6 +208,12 @@ PY
       # its length in whole seconds, rounded as the app rounds it (half up), for 03 to find on screen
       PAUSE_S="$(python3 -c 'import sqlite3, sys; g = sqlite3.connect(sys.argv[1]).execute("select max(f.t - e.t) from edits e join edits f on f.entry = e.entry and f.seq = e.seq + 1").fetchone()[0]; print(int(g / 1000 + 0.5))' "$(db)")" || PAUSE_S=""
       echo "Database: the long pause is stored as about $PAUSE_S s" ;;
+    03b-*)
+      # Watching changed nothing of the seeded entry; it is taken out, and the robot's own entry is as it was.
+      xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+      check unseed "$SEED_TEXT" || FAILED=1
+      inventory "$FIRST|1;" || FAILED=1
+      check rebuild || FAILED=1 ;;
     03-*|04-*)
       inventory "$FIRST|1;" || FAILED=1
       check rebuild || FAILED=1 ;;
@@ -218,46 +234,56 @@ PY
       check sql "select edits, (select count(*) from edits e where e.entry = entries.id) from entries where text = 'All ok'" "0|0;" || FAILED=1
       check rebuild || FAILED=1
       gone zanzibarquux plughwompy || FAILED=1 ;;
+    05d-*)
+      # History back on: it starts from the text as it was ("All ok"), keeps the word typed and deleted after, and
+      # the words forgotten in 05b and never kept in 05c are still nowhere.
+      inventory "All ok|1;$FIRST|1;" || FAILED=1
+      check sql "select base, edits > 0, (select count(*) from edits e where e.entry = entries.id) = edits from entries where text = 'All ok'" "All ok|1|1;" || FAILED=1
+      check rebuild || FAILED=1
+      check states "All ok" "All ok zorbleplink" "All ok" || FAILED=1
+      check deleted "zorbleplink" || FAILED=1
+      gone zanzibarquux plughwompy || FAILED=1 ;;
     06-*)
       # "Forget how this was written" on the first entry: the text stays, nothing of how it was written does.
-      inventory "All ok|0;$FIRST|0;" || FAILED=1
-      check sql "select count(*) from edits" "0;" || FAILED=1
+      inventory "All ok|1;$FIRST|0;" || FAILED=1
+      check sql "select count(*) from edits e join entries n on n.id = e.entry where n.text = '$FIRST'" "0;" || FAILED=1
+      check deleted "zorbleplink" || FAILED=1
       gone glumvortex || FAILED=1 ;;
     07-*)
       # Text only, Ask then Text only, Ask then Keep: only the last keeps history; the deleted made-up words are nowhere.
-      inventory "All ok|0;Asked note|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
+      inventory "All ok|1;Asked note|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
       check rebuild || FAILED=1
       gone qvxjkw wmbtfz || FAILED=1 ;;
     08-*)
       # Closed mid-sentence without Done: the text is exactly what was on screen, and every step, the deleted word too.
-      inventory "All ok|0;Asked note, again.|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
+      inventory "All ok|1;Asked note, again.|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
       check rebuild || FAILED=1
       check states "Asked note" "Asked note, again. xqzwvy" "Asked note, again." || FAILED=1
       check deleted "xqzwvy" || FAILED=1
       copy_db db-after-08 || FAILED=1 ;;
     08b-*)
       # Nothing was saved while saving failed, and nothing half-saved: the stored text and history still agree.
-      inventory "All ok|0;Asked note, again.|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
+      inventory "All ok|1;Asked note, again.|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
       check rebuild || FAILED=1 ;;
     08c-*)
       # Once saving works again, everything typed while it failed is saved by the retry alone, before Done is
       # pressed, in order, history and all.
-      inventory "All ok|0;$LATER|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
+      inventory "All ok|1;$LATER|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
       check rebuild || FAILED=1
       check states "Asked note, again." "Asked note, again. " "Asked note, again. Saved later." "$LATER" || FAILED=1
       check sql "select count(*) from sqlite_master where type = 'trigger'" "0;" || FAILED=1 ;;
     08d-*)
-      inventory "All ok|0;$LATER|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
+      inventory "All ok|1;$LATER|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
       check rebuild || FAILED=1 ;;
     08e-*)
       # Both failed saves left everything exactly as before: no history row without its text, no text without its row.
-      inventory "All ok|0;$LATER|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
+      inventory "All ok|1;$LATER|1;Asked plain|0;$FIRST|0;Plain note|0;" || FAILED=1
       check rebuild || FAILED=1
       check sql "select count(*) from sqlite_master where type = 'trigger'" "0;" || FAILED=1 ;;
     08f-*)
       # Two more entries that keep their history, each with a made-up word typed and deleted: so delete-one removes an
       # entry that has history, and forget-all has three histories to forget, not one (Codex review 3).
-      inventory "All ok|0;$LATER|1;Asked plain|0;Doomed draft|1;$FIRST|0;Kept too|1;Plain note|0;" || FAILED=1
+      inventory "All ok|1;$LATER|1;Asked plain|0;Doomed draft|1;$FIRST|0;Kept too|1;Plain note|0;" || FAILED=1
       check rebuild || FAILED=1
       check deleted "kwomblefy" || FAILED=1
       check deleted "frazzmink" || FAILED=1
@@ -266,11 +292,14 @@ PY
       # Checked before anything else is done: Cancel changed nothing at all, not one field of one entry or edit.
       check same "$OUT/before-delete-cancel.json" || FAILED=1 ;;
     09a-*)
-      # Only "Doomed draft" went, history and all; every other entry is still there under its id, the other two
+      # Only "Doomed draft" went, history and all; every other entry is still there under its id, the other three
       # histories are whole, and its words, the deleted one too, are nowhere.
-      inventory "All ok|0;$LATER|1;Asked plain|0;$FIRST|0;Kept too|1;Plain note|0;" --gone "Doomed draft" || FAILED=1
+      inventory "All ok|1;$LATER|1;Asked plain|0;$FIRST|0;Kept too|1;Plain note|0;" --gone "Doomed draft" || FAILED=1
       check rebuild || FAILED=1
-      check sql "select count(distinct entry) from edits" "2;" || FAILED=1
+      # every survivor, every field and every edit, exactly as before the delete (a history damaged but still whole
+      # would pass the rebuild alone: Codex re-judge 4)
+      check same "$OUT/before-delete-cancel.json" --without "Doomed draft" || FAILED=1
+      check sql "select count(distinct entry) from edits" "3;" || FAILED=1
       gone "Doomed draft" kwomblefy || FAILED=1
       check dump "$OUT/before-forget-cancel.json" || FAILED=1 ;;
     09b-*)
@@ -281,7 +310,7 @@ PY
       # and 08f are nowhere.
       inventory "All ok|0;$LATER|0;Asked plain|0;$FIRST|0;Kept too|0;Plain note|0;" || FAILED=1
       check sql "select count(*), (select sum(edits) from entries), (select count(*) from entries where base != '') from edits" "0|0|0;" || FAILED=1
-      gone xqzwvy frazzmink || FAILED=1 ;;
+      gone xqzwvy frazzmink zorbleplink || FAILED=1 ;;
     09-*)
       check sql "select (select count(*) from entries), (select count(*) from edits)" "0|0;" || FAILED=1
       gone "Asked note" "Plain note" "Saved later" "slept" "Asked plain" "Kept too" || FAILED=1

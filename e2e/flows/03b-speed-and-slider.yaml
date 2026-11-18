@@ -1,0 +1,188 @@
+# The speeds and the slider, measured on a long replay of known length that run.sh puts in the journal (180 keys, one
+# every half second: about 91 s), so the whole-second clock is fine enough and nothing depends on how fast the robot
+# typed (Codex re-judge 4: on the robot's own 7 s entry 1.5x, 3x and 6x passed as 1x, 2x and 4x). run.sh passes
+# SEED_TEXT, SEED_MS (its length) and N20, N50, N80: how many keys are shown at 20%, 50% and 80% of it, worked out
+# from the stored keys by run.sh, not read from the app.
+# Rule for this file (APP-CHECKLIST 43ae/43af): nothing is caught live in a window under ~3 s, and every check must
+# end on a state that was not already true before the action.
+appId: app.replayjournal
+name: Speeds and the slider, measured
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn: ".*Steady seeded line.*"
+- extendedWaitUntil:
+    visible:
+      id: "watch"
+    timeout: 15000
+- tapOn:
+    id: "watch"
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Pause"
+    timeout: 15000
+- tapOn:
+    id: "play"
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Play"
+    timeout: 5000
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.total = parseInt(maestro.copiedText.split('/')[1].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[1].split(':')[1])}
+- assertTrue: ${output.total == Math.floor(SEED_MS / 1000)}
+# The slider: a tap at 20%, 80%, 50% and 20% again lands within a second of that share of the length, and shows the
+# text the stored keys say is written by then (within two keys: one point of the slider is about a quarter second).
+- tapOn:
+    id: "scrubber"
+    point: "20%,50%"
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.s20 = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
+- copyTextFrom:
+    id: "replay-page"
+- evalScript: ${output.t20 = maestro.copiedText.replace(/^Text so far:[ ]?/, '')}
+- evalScript: ${console.log('slider at 20% - ' + output.s20 + ' s, ' + output.t20.length + ' keys shown, ' + N20 + ' expected')}
+- assertTrue: ${Math.abs(output.s20 - SEED_MS * 0.2 / 1000) <= 1}
+- assertTrue: ${SEED_TEXT.indexOf(output.t20) == 0}
+- assertTrue: ${Math.abs(output.t20.length - N20) <= 2}
+- tapOn:
+    id: "scrubber"
+    point: "80%,50%"
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.s80 = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
+- copyTextFrom:
+    id: "replay-page"
+- evalScript: ${output.t80 = maestro.copiedText.replace(/^Text so far:[ ]?/, '')}
+- evalScript: ${console.log('slider at 80% - ' + output.s80 + ' s, ' + output.t80.length + ' keys shown, ' + N80 + ' expected')}
+- assertTrue: ${Math.abs(output.s80 - SEED_MS * 0.8 / 1000) <= 1}
+- assertTrue: ${SEED_TEXT.indexOf(output.t80) == 0}
+- assertTrue: ${Math.abs(output.t80.length - N80) <= 2}
+- tapOn:
+    id: "scrubber"
+    point: "50%,50%"
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.s50 = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
+- copyTextFrom:
+    id: "replay-page"
+- evalScript: ${output.t50 = maestro.copiedText.replace(/^Text so far:[ ]?/, '')}
+- evalScript: ${console.log('slider at 50% - ' + output.s50 + ' s, ' + output.t50.length + ' keys shown, ' + N50 + ' expected')}
+- assertTrue: ${Math.abs(output.s50 - SEED_MS * 0.5 / 1000) <= 1}
+- assertTrue: ${SEED_TEXT.indexOf(output.t50) == 0}
+- assertTrue: ${Math.abs(output.t50.length - N50) <= 2}
+- tapOn:
+    id: "scrubber"
+    point: "20%,50%"
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.s20b = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
+- copyTextFrom:
+    id: "replay-page"
+- evalScript: ${output.t20b = maestro.copiedText.replace(/^Text so far:[ ]?/, '')}
+- evalScript: ${console.log('slider at 20% - ' + output.s20b + ' s, ' + output.t20b.length + ' keys shown, ' + N20 + ' expected')}
+- assertTrue: ${Math.abs(output.s20b - SEED_MS * 0.2 / 1000) <= 1}
+- assertTrue: ${SEED_TEXT.indexOf(output.t20b) == 0}
+- assertTrue: ${Math.abs(output.t20b.length - N20) <= 2}
+- assertTrue: ${output.s20b == output.s20 && output.t20b == output.t20}
+- assertNotVisible: "Play again"
+# Each speed plays from the start (Play again at the end starts at 0:00) for a measured real-time window. The robot can
+# only add time between the two taps, so the clock reads at least speed x window, less the second lost to whole
+# seconds and one more for the app's first frame; and at most speed x the time the whole command took, plus one. A
+# window that took far longer than asked measures nothing, so it fails rather than passing loosely. The windows are
+# long enough that 1.5x fails 1x and 2x, 3x fails 2x and 4x, and 6x fails 4x, and even 4x stays well short of the end.
+- tapOn: "1×"
+- swipe:
+    from:
+      id: "scrubber"
+    direction: RIGHT
+    duration: 800
+- assertVisible: "Play again"
+- evalScript: ${output.t0 = Date.now()}
+- tapOn:
+    id: "play"
+    repeat: 2
+    delay: 8000
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
+- evalScript: ${output.took = Date.now() - output.t0}
+- extendedWaitUntil:
+    visible: "Play"
+    timeout: 5000
+- assertNotVisible: "Play again"
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.c = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
+- evalScript: ${console.log('1× played to ' + output.c + ' s in a 8000 ms window (the command took ' + output.took + ' ms)')}
+- assertTrue: ${output.took <= 8000 * 1.3}
+- assertTrue: ${output.c >= Math.floor(1 * 8000 / 1000) - 2}
+- assertTrue: ${output.c <= 1 * output.took / 1000 + 1}
+- copyTextFrom:
+    id: "replay-page"
+- assertTrue: ${SEED_TEXT.indexOf(maestro.copiedText.replace(/^Text so far:[ ]?/, '')) == 0}
+- tapOn: "2×"
+- swipe:
+    from:
+      id: "scrubber"
+    direction: RIGHT
+    duration: 800
+- assertVisible: "Play again"
+- evalScript: ${output.t0 = Date.now()}
+- tapOn:
+    id: "play"
+    repeat: 2
+    delay: 8000
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
+- evalScript: ${output.took = Date.now() - output.t0}
+- extendedWaitUntil:
+    visible: "Play"
+    timeout: 5000
+- assertNotVisible: "Play again"
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.c = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
+- evalScript: ${console.log('2× played to ' + output.c + ' s in a 8000 ms window (the command took ' + output.took + ' ms)')}
+- assertTrue: ${output.took <= 8000 * 1.3}
+- assertTrue: ${output.c >= Math.floor(2 * 8000 / 1000) - 2}
+- assertTrue: ${output.c <= 2 * output.took / 1000 + 1}
+- copyTextFrom:
+    id: "replay-page"
+- assertTrue: ${SEED_TEXT.indexOf(maestro.copiedText.replace(/^Text so far:[ ]?/, '')) == 0}
+- tapOn: "4×"
+- swipe:
+    from:
+      id: "scrubber"
+    direction: RIGHT
+    duration: 800
+- assertVisible: "Play again"
+- evalScript: ${output.t0 = Date.now()}
+- tapOn:
+    id: "play"
+    repeat: 2
+    delay: 6000
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
+- evalScript: ${output.took = Date.now() - output.t0}
+- extendedWaitUntil:
+    visible: "Play"
+    timeout: 5000
+- assertNotVisible: "Play again"
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.c = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
+- evalScript: ${console.log('4× played to ' + output.c + ' s in a 6000 ms window (the command took ' + output.took + ' ms)')}
+- assertTrue: ${output.took <= 6000 * 1.3}
+- assertTrue: ${output.c >= Math.floor(4 * 6000 / 1000) - 2}
+- assertTrue: ${output.c <= 4 * output.took / 1000 + 1}
+- copyTextFrom:
+    id: "replay-page"
+- assertTrue: ${SEED_TEXT.indexOf(maestro.copiedText.replace(/^Text so far:[ ]?/, '')) == 0}
+- tapOn: "1×"
+- takeScreenshot: 05c-replay-measured
+- stopApp
