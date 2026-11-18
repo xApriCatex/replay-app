@@ -1,0 +1,12 @@
+# A word typed and deleted while history is off is never kept. Continues in the editor 05b left open, then closes
+# the app without Done; run.sh searches the app's whole data folder for both words.
+appId: app.replayjournal
+name: Typed while history is off
+---
+- tapOn:
+    id: "editor"
+- inputText: " plughwompy"
+- eraseText: 11
+- waitForAnimationToEnd
+- takeScreenshot: 10-history-off
+- stopApp

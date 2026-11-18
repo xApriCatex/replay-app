@@ -1,0 +1,10 @@
+# Done after the catch-up: the entry shows the whole text. Still no launch: the app 08b opened is still on screen.
+appId: app.replayjournal
+name: Done after a failed save caught up
+---
+- tapOn:
+    id: "done"
+- extendedWaitUntil:
+    visible: "Watch how you wrote this"
+    timeout: 15000
+- assertVisible: "Asked note, again\\. Saved later\\. More\\."

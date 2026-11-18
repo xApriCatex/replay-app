@@ -1,5 +1,6 @@
-# Watching the entry being written again: it plays through the middle to the end, steps back and forward, the slider
-# moves it (tap and drag), the long pause is named, pausing holds still, resuming finishes, and the speeds play.
+# Watching the entry being written again: it plays to the end, steps back and forward, the slider lands where it was
+# touched, each speed really plays at its speed, the long pause is named with its real length, pausing holds still and
+# resuming finishes. run.sh passes PAUSE_S, the stored pause rounded the way the app rounds it (Codex review 2).
 # Rule for this file (APP-CHECKLIST 43ae/43af): nothing is caught live in a window under ~3 s, and every check must
 # end on a state that was not already true before the action.
 appId: app.replayjournal
@@ -15,16 +16,12 @@ name: The replay plays, pauses, steps and seeks
       id: "continue"
     timeout: 15000
 - startRecording: replay
-# Returns at once: by default a tap waits for the screen to settle, which while playing can be the whole playback (run 7).
+# Plays to the end. Returns at once: by default a tap waits for the screen to settle, which while playing can be the
+# whole playback (run 7). Nothing is caught live here: the middle is checked while paused, below (Codex review 2).
 - tapOn:
     id: "watch"
     waitToSettleTimeoutMs: 300
     retryTapIfNoChange: false
-# It plays through the middle, not straight to the end: "I am " is on screen through the shortened long pause (3 s),
-# which a polling wait sees (Codex review of run 3).
-- extendedWaitUntil:
-    visible: "Text so far: I am ?"
-    timeout: 20000
 - extendedWaitUntil:
     visible: "Play again"
     timeout: 60000
@@ -50,19 +47,19 @@ name: The replay plays, pauses, steps and seeks
 - tapOn:
     id: "step-forward"
 - assertVisible: "Text so far: I am fine\\. Then I slept\\."
-# The slider, from the end: a tap in the middle must move the clock and take part of the text away.
+# The slider lands where it is touched. The clock reads "0:04 / 0:09"; a tap in the middle of the slider must land
+# within a second of half the total, and a drag to the left end at 0 or 1 s, with almost nothing written yet.
 - copyTextFrom:
     id: "replay-clock"
-- evalScript: ${output.atEnd = maestro.copiedText}
+- evalScript: ${output.total = parseInt(maestro.copiedText.split('/')[1].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[1].split(':')[1])}
 - tapOn:
     id: "scrubber"
 - copyTextFrom:
     id: "replay-clock"
-- assertTrue: ${maestro.copiedText != output.atEnd}
-- evalScript: ${output.atMiddle = maestro.copiedText}
-- assertVisible: "Text so far: .*"
+- evalScript: ${output.middle = parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1])}
+- evalScript: ${console.log('slider middle at ' + output.middle + ' s of ' + output.total)}
+- assertTrue: ${Math.abs(output.middle - output.total / 2) <= 1}
 - assertNotVisible: "Text so far: I am fine\\. Then I slept\\."
-# Dragged to the left end: the clock moves again and almost nothing is written yet.
 - swipe:
     from:
       id: "scrubber"
@@ -70,19 +67,111 @@ name: The replay plays, pauses, steps and seeks
     duration: 800
 - copyTextFrom:
     id: "replay-clock"
-- assertTrue: ${maestro.copiedText != output.atMiddle}
+- evalScript: ${output.left = parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1])}
+- assertTrue: ${output.left <= 1}
 - assertVisible: "Text so far: (empty|I.{0,3})"
-# Forward to the long pause, one step at a time: the text is "I am" and the pause is named. Checked by stepping, not
-# while playing: the shortened pause's banner is on screen for 1.5 s, which a robot on a slow Mac can miss (run 2).
-# Any length is accepted here; run.sh checks the stored gap is over 10 s.
+# Each speed gets the same task: about 3 s of the replay, in 3 s at 1x, 1.5 s at 2x and 0.75 s at 4x of real time.
+# A speed button that does nothing plays under 2 s in the shorter windows and fails; the replay lasts about 9 s, so
+# even 4x with a slow tap stops well before the end. The two taps are one command, so the gap between them is the
+# delay itself (runs 4-6).
+# 1×: back to the start, then 3 s of real time should play about 3 s of the replay.
+- tapOn: "1×"
+- swipe:
+    from:
+      id: "scrubber"
+    direction: LEFT
+    duration: 800
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.start = parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1])}
+- assertTrue: ${output.start <= 1}
+- tapOn:
+    id: "play"
+    repeat: 2
+    delay: 3000
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Play"
+    timeout: 5000
+- assertNotVisible: "Play again"
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.c1 = parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1])}
+- evalScript: ${console.log('1× played to ' + output.c1 + ' s in 3000 ms')}
+- assertTrue: ${output.c1 >= 2 && output.c1 <= 5}
+# Stopped part-way: something is written, not everything.
+- assertVisible: "Text so far: I.*"
+- assertNotVisible: "Text so far: I am fine\\. Then I slept\\."
+- takeScreenshot: 05b-replay-middle
+# 2×: back to the start, then 1.5 s of real time should play about 3 s of the replay.
+- tapOn: "2×"
+- swipe:
+    from:
+      id: "scrubber"
+    direction: LEFT
+    duration: 800
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.start = parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1])}
+- assertTrue: ${output.start <= 1}
+- tapOn:
+    id: "play"
+    repeat: 2
+    delay: 1500
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Play"
+    timeout: 5000
+- assertNotVisible: "Play again"
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.c2 = parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1])}
+- evalScript: ${console.log('2× played to ' + output.c2 + ' s in 1500 ms')}
+- assertTrue: ${output.c2 >= 2 && output.c2 <= 5}
+# 4×: back to the start, then 0.75 s of real time should play about 3 s of the replay.
+- tapOn: "4×"
+- swipe:
+    from:
+      id: "scrubber"
+    direction: LEFT
+    duration: 800
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.start = parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1])}
+- assertTrue: ${output.start <= 1}
+- tapOn:
+    id: "play"
+    repeat: 2
+    delay: 750
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Play"
+    timeout: 5000
+- assertNotVisible: "Play again"
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.c4 = parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1])}
+- evalScript: ${console.log('4× played to ' + output.c4 + ' s in 750 ms')}
+- assertTrue: ${output.c4 >= 2 && output.c4 <= 5}
+- tapOn: "1×"
+# Forward from the start to the long pause, one step at a time: the text is "I am" and the pause is named with the
+# length that was stored. Checked by stepping, not while playing: the banner shows for 1.5 s (run 2).
+- swipe:
+    from:
+      id: "scrubber"
+    direction: LEFT
+    duration: 800
 - repeat:
-    times: 40
+    times: 60
     while:
       notVisible: "Paused \\d+ s"
     commands:
       - tapOn:
           id: "step-forward"
-- assertVisible: "Paused \\d+ s"
+- assertVisible: "Paused ${PAUSE_S} s"
 - assertVisible: "Text so far: I am ?"
 - takeScreenshot: 05-replay-pause
 # Play, then pause: once paused, the clock and text hold still for 3 s. The second tap must not wait for the screen
@@ -116,22 +205,6 @@ name: The replay plays, pauses, steps and seeks
     id: "replay-page"
 - assertTrue: ${maestro.copiedText == output.pausedText}
 # Resume: it plays on to the end.
-- tapOn:
-    id: "play"
-- extendedWaitUntil:
-    visible: "Play again"
-    timeout: 60000
-- assertVisible: "Text so far: I am fine\\. Then I slept\\."
-# Four times as fast, from the long pause: it plays on to the end again (from "I am", so the end is a change).
-- repeat:
-    times: 40
-    while:
-      notVisible: "Paused \\d+ s"
-    commands:
-      - tapOn:
-          id: "step-back"
-- assertVisible: "Text so far: I am ?"
-- tapOn: "4×"
 - tapOn:
     id: "play"
 - extendedWaitUntil:

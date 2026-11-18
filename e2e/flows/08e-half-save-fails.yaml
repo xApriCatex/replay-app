@@ -1,0 +1,54 @@
+# A save that fails half-way leaves nothing half-saved (Codex review 2). run.sh has made the journal accept a new
+# history row but refuse the entry's own text update after it, so only a save done as one transaction leaves no stray
+# history behind; text-only entries save by that update alone, so their failure is tried too. Both times the warning
+# shows and the app is closed with the words unsaved; run.sh then checks every entry and history is exactly as before.
+appId: app.replayjournal
+name: A save that fails half-way leaves nothing half-saved
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+# A text-only entry first.
+- tapOn: ".*Plain note.*"
+- extendedWaitUntil:
+    visible:
+      id: "continue"
+    timeout: 15000
+- tapOn:
+    id: "continue"
+- extendedWaitUntil:
+    visible:
+      id: "editor"
+    timeout: 15000
+- inputText: " "
+- extendedWaitUntil:
+    visible: "Couldn't save"
+    timeout: 15000
+- tapOn: "OK"
+- assertVisible: "Not saved yet"
+- stopApp
+# Then the entry that keeps its history.
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn: ".*Asked note, again\\..*"
+- extendedWaitUntil:
+    visible:
+      id: "continue"
+    timeout: 15000
+- tapOn:
+    id: "continue"
+- extendedWaitUntil:
+    visible:
+      id: "editor"
+    timeout: 15000
+- inputText: " "
+- extendedWaitUntil:
+    visible: "Couldn't save"
+    timeout: 15000
+- tapOn: "OK"
+- assertVisible: "Not saved yet"
+- takeScreenshot: 15-half-save-failed
+- stopApp

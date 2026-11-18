@@ -1,0 +1,26 @@
+# "Forget all writing history", then Cancel: nothing is forgotten. run.sh checks the kept history is all still stored.
+appId: app.replayjournal
+name: Forget all, cancelled
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn:
+    id: "open-settings"
+- scrollUntilVisible:
+    element: "Forget all writing history"
+    direction: DOWN
+    timeout: 20000
+- tapOn: "Forget all writing history"
+- extendedWaitUntil:
+    visible: "How \\d+ entries were written is removed from this phone for good\\..*"
+    timeout: 15000
+- tapOn:
+    text: "Cancel"
+    below: "How \\d+ entries were written is removed from this phone for good\\..*"
+- extendedWaitUntil:
+    notVisible: "How \\d+ entries were written is removed from this phone for good\\..*"
+    timeout: 10000
+- assertNotVisible: "Forgotten"
+- stopApp

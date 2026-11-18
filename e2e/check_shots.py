@@ -17,7 +17,8 @@ from PIL import Image
 # notice (10-history-off), measured 0.013 on the first Codemagic run (2026-11-18).
 FLOOR = 0.008
 EXPECTED = ['01-consent', '02-empty-journal', '03-writing', '04-entry', '05-replay-pause', '06-replay-end', '07-replay-step-back',
-            '08-marks', '09-details', '10-history-off', '11-ask', '12-after-relaunch', '13-after-delete-everything', '14-not-saved']
+            '08-marks', '09-details', '10-history-off', '11-ask', '12-after-relaunch', '13-after-delete-everything', '14-not-saved',
+            '05b-replay-middle', '15-half-save-failed', '16-one-deleted']
 
 
 def ink(path):

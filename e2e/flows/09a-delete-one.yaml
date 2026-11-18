@@ -1,0 +1,41 @@
+# Deleting one entry: Cancel keeps it; Delete removes that one and no other (Codex review 2). run.sh checks every
+# other entry is still there under the same id and text, and the deleted one's words are nowhere in the app's data.
+appId: app.replayjournal
+name: Delete one entry, after a Cancel
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn: ".*Asked plain.*"
+- scrollUntilVisible:
+    element:
+      id: "delete"
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: "delete"
+- extendedWaitUntil:
+    visible: "The text and its history are removed from this phone for good\\."
+    timeout: 15000
+- tapOn:
+    text: "Cancel"
+    below: "The text and its history are removed from this phone for good\\."
+- extendedWaitUntil:
+    notVisible: "The text and its history are removed from this phone for good\\."
+    timeout: 10000
+- assertVisible: "Asked plain"
+- tapOn:
+    id: "delete"
+- extendedWaitUntil:
+    visible: "The text and its history are removed from this phone for good\\."
+    timeout: 15000
+- tapOn:
+    text: "Delete"
+    below: "The text and its history are removed from this phone for good\\."
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 15000
+- assertNotVisible: ".*Asked plain.*"
+- assertVisible: ".*Plain note.*"
+- takeScreenshot: 16-one-deleted

@@ -8,6 +8,7 @@
 
 Positions in the stored edits are JavaScript (UTF-16) units, so the rebuild works in UTF-16 too.
 """
+import json
 import sqlite3
 import sys
 import time
@@ -87,6 +88,10 @@ def rebuild(con):
             bad.append(f'{id_}: history rebuilds {cur.decode("utf-16-le")!r}, saved text is {text!r}')
             continue
         print(f'  {id_}: {len(edits)} edits rebuild the saved text exactly ({len(text)} characters)')
+    orphans = con.execute('select count(*), group_concat(distinct entry) from edits '
+                          'where entry not in (select id from entries)').fetchone()
+    if orphans[0]:
+        bad.append(f'{orphans[0]} stored edits belong to no entry ({orphans[1]})')
     if bad:
         print('FAILED: ' + '; '.join(bad))
         return 1
@@ -165,31 +170,56 @@ def main():
         print(f'Files: no trace of {", ".join(args)} in {where}{note} (ok)')
         return 0
     if cmd == 'keep':
-        # keep <file>: every entry listed in <file> by an earlier flow is still here under the same id; then writes the
-        # ids there now, for the next flow.
+        # keep <file> [--gone <text>...]: every entry an earlier flow listed in <file> is still here under the same id,
+        # with the same creation time and its earlier text still at the start of its text (no flow takes text away),
+        # so entries swapped between ids fail; only an entry whose earlier text is named after --gone may be missing.
+        # Then writes the entries there now, for the next flow.
         con.close()
         con = sqlite3.connect(f'file:{db}?mode=ro', uri=True)
-        now = {r[0]: r[1] for r in con.execute('select id, text from entries')}
+        now = {r[0]: (str(r[1]), r[2]) for r in con.execute('select id, created, text from entries')}
         f = Path(args[0])
-        before = dict(line.split('\t', 1) for line in f.read_text().splitlines() if line) if f.exists() else {}
-        gone = [f'{i} ({t[:30]!r})' for i, t in before.items() if i not in now]
-        f.write_text(''.join(f'{i}\t{t.splitlines()[0] if t else ""}\n' for i, t in now.items()))
-        if gone:
-            print('FAILED: entries vanished: ' + ', '.join(gone))
+        may_go = args[2:] if args[1:2] == ['--gone'] else []
+        before = {}
+        if f.exists():
+            for line in f.read_text().splitlines():
+                if line:
+                    i, c, t = json.loads(line)
+                    before[i] = (c, t)
+        bad = []
+        for i, (c, t) in before.items():
+            if i not in now:
+                if t not in may_go:
+                    bad.append(f'{i} ({t[:30]!r}) vanished')
+            elif now[i][0] != c:
+                bad.append(f'{i} ({t[:30]!r}) changed its creation time {c} -> {now[i][0]}')
+            elif not now[i][1].startswith(t):
+                bad.append(f'{i} was {t[:30]!r}, now {now[i][1][:30]!r}')
+        for t in may_go:
+            if t in (x for _, x in now.values()):
+                bad.append(f'{t[:30]!r} should be gone and is still here')
+        f.write_text(''.join(json.dumps([i, c, t]) + '\n' for i, (c, t) in now.items()))
+        if bad:
+            print('FAILED: entries changed identity: ' + '; '.join(bad))
             return 1
-        print(f'Database: all {len(before)} earlier entries still here under the same ids; {len(now)} now (ok)')
+        print(f'Database: all {len(before) - len(may_go)} earlier entries still here under the same ids, creation times '
+              f'and text; {len(now)} now (ok)')
         return 0
     if cmd == 'block':
-        # block on|off: makes the journal refuse new history, the way a full or failing disk would, and lets it again.
+        # block on|entry|off: "on" makes the journal refuse new history, the way a full or failing disk would; "entry"
+        # lets the history row in but refuses the entry's own update after it (and every text-only save), so only a
+        # save that is one transaction leaves no history behind; "off" allows everything again.
         con.close()
         con = sqlite3.connect(db)
+        con.execute('drop trigger if exists robot_block')
+        con.execute('drop trigger if exists robot_block_entry')
         if args[0] == 'on':
-            con.execute("create trigger if not exists robot_block before insert on edits begin "
+            con.execute("create trigger robot_block before insert on edits begin "
                         "select raise(fail, 'the disk is full (robot test)'); end")
-        else:
-            con.execute('drop trigger if exists robot_block')
+        elif args[0] == 'entry':
+            con.execute("create trigger robot_block_entry before update of text on entries begin "
+                        "select raise(fail, 'the disk is full (robot test)'); end")
         con.commit()
-        print(f'Database: saving history is {"refused" if args[0] == "on" else "allowed again"}')
+        print(f'Database: saving is {"allowed again" if args[0] == "off" else "refused (" + args[0] + ")"}')
         return 0
     print(f'unknown command {cmd}')
     return 2
