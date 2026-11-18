@@ -13,8 +13,9 @@ from pathlib import Path
 
 from PIL import Image
 
-# A real screen of text measured well above this; a blank or splash-only screen is below 0.005.
-FLOOR = 0.02
+# A blank or splash-only screen is below 0.005; the sparsest real screen, an entry of two words with one line of
+# notice (10-history-off), measured 0.013 on the first Codemagic run (2026-11-18).
+FLOOR = 0.008
 EXPECTED = ['01-consent', '02-empty-journal', '03-writing', '04-entry', '05-replay-pause', '06-replay-end', '07-replay-step-back',
             '08-marks', '09-details', '10-history-off', '11-ask', '12-after-relaunch', '13-after-delete-everything']
 

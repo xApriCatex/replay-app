@@ -86,7 +86,29 @@ for FLOW in "$HERE"/flows/*.yaml; do
     FAILED=1
     echo "FAILED: $F (exit $CODE)."
     xcrun simctl io "$UDID" screenshot "$OUT/$F-at-failure.png" >/dev/null 2>&1 || true
-    PID="$(pgrep -f "$NAME.app/$NAME" | head -1)"
+    # What was on screen, as text, so a failure can be read from the log alone.
+    echo "On screen when it failed:"
+    maestro --device "$UDID" hierarchy 2>/dev/null | python3 -c '
+import json, sys
+seen = []
+def walk(n):
+    a = n.get("attributes", {})
+    for k in ("text", "accessibilityText", "hintText"):
+        v = (a.get(k) or "").strip()
+        if v and v not in seen:
+            seen.append(v)
+            print("  " + v[:120] + "  [" + a.get("bounds", "") + "]")
+    for c in n.get("children", []):
+        walk(c)
+try:
+    walk(json.load(sys.stdin))
+except Exception as e:
+    print("  (could not read the screen: %s)" % e)
+' || true
+    DBF="$(db)"
+    [ -n "$DBF" ] && echo "Entries in the journal now: $(python3 -c 'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute("select count(*) from entries").fetchone()[0])' "$DBF" 2>&1)"
+    # The installed bundle is named after the app id, the program inside it after the app.
+    PID="$(pgrep -f "$NAME.app/" | head -1)"
     if [ -n "$PID" ]; then
       sample "$PID" 3 -file "$OUT/$F-where-the-app-stood.txt" 2>&1 | tail -2 || true
     else
