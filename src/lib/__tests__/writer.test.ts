@@ -19,6 +19,33 @@ function journal() {
   };
 }
 
+/**
+ * How many edits land on different letters than in `truth`. Each letter is followed by who typed it, so deleting
+ * the first or the second of two identical letters is a different edit. One exception, a true tie: two deletions
+ * close together in a run of identical letters, with one cursor report between them, read the same either way (the
+ * first deleted forward and the second backspaced, or the other way round), and either way removes the same two
+ * letters; an edit only counts when the letters still differ after the next edit too.
+ */
+function differs(truth: number[], got: number[], rm: number[]) {
+  const play = (ats: number[]) => {
+    const ids: number[] = [];
+    return ats.map((at, k) => { ids.splice(at, rm[k], ...(rm[k] ? [] : [k])); return ids.join(); });
+  };
+  const a = play(truth);
+  const b = play(got);
+  return a.filter((s, k) => s !== b[k] && (k + 1 === a.length || a[k + 1] !== b[k + 1])).length;
+}
+
+/** A seeded random number generator (mulberry32), so a failing run can be repeated. */
+function random(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 function setup(start = '') {
   let now = 1000;
   const j = journal();
@@ -28,14 +55,14 @@ function setup(start = '') {
 
 test('a failed save keeps the edit and every later one, and the next save stores them all in order', () => {
   const { j, w, tick } = setup();
-  for (const s of ['I', 'I ', 'I a']) { w.change(s); tick(60); expect(w.commit()).toBeNull(); tick(); }
+  for (const s of ['I', 'I ', 'I a']) { w.change(s); tick(110); expect(w.commit()).toBeNull(); tick(); }
   j.break(true);
-  for (const s of ['I am', 'I am ']) { w.change(s); tick(60); expect(w.commit()).toBeInstanceOf(Error); tick(); }
+  for (const s of ['I am', 'I am ']) { w.change(s); tick(110); expect(w.commit()).toBeInstanceOf(Error); tick(); }
   expect(w.unsaved).toBe(2);
   expect(j.text).toBe('I a');
   expect(j.rebuilt()).toBe('I a');
   j.break(false);
-  w.change('I am f'); tick(60);
+  w.change('I am f'); tick(110);
   expect(w.commit()).toBeNull();
   expect(w.unsaved).toBe(0);
   expect(j.text).toBe('I am f');
@@ -50,7 +77,7 @@ test('the cursor after the change places a forward delete, whichever event arriv
     w.select({ start: 2, end: 2 });
     tick(1000);
     if (order === 'text first') { w.change('aaa'); w.select({ start: 2, end: 2 }); } else { w.select({ start: 2, end: 2 }); w.change('aaa'); }
-    tick(60);
+    tick(110);
     w.commit();
     expect(j.saved[0]).toMatchObject({ at: 2, rm: 'a', ins: '' });
   }
@@ -61,7 +88,7 @@ test('a deletion with no cursor report of its own did not move the cursor, so it
   w.select({ start: 3, end: 3 });
   tick(1000);
   w.change('aaa');
-  tick(60);
+  tick(110);
   w.commit();
   expect(j.saved[0]).toMatchObject({ at: 3, rm: 'a' });
 });
@@ -71,7 +98,7 @@ test('typing with no cursor report moves on from where the cursor was', () => {
   w.select({ start: 1, end: 1 });
   tick(1000);
   w.change('aaaaa');
-  tick(60);
+  tick(110);
   w.change('aaaaaa');
   w.commit(true);
   expect(j.saved.map(e => e.at)).toEqual([1, 2]);
@@ -83,7 +110,7 @@ test('typing into repeated letters goes where the cursor is', () => {
   tick(1000);
   w.change('aaaaa');
   w.select({ start: 2, end: 2 });
-  tick(60);
+  tick(110);
   w.commit();
   expect(j.saved[0]).toMatchObject({ at: 1, ins: 'a' });
 });
@@ -96,7 +123,7 @@ test('a tap that moves the cursor just before typing is a move, not the cursor o
   w.change('aaaaa');
   tick(10);
   w.select({ start: 2, end: 2 });
-  tick(60);
+  tick(110);
   w.commit();
   expect(j.saved[0]).toMatchObject({ at: 1, ins: 'a' });
 });
@@ -111,7 +138,7 @@ test('a forward delete followed quickly by a backspace whose cursor report comes
   tick(20);
   w.select({ start: 1, end: 1 });
   w.change('aa');
-  tick(60);
+  tick(110);
   w.commit();
   expect(j.saved.map(e => e.at)).toEqual([2, 1]);
 });
@@ -120,7 +147,7 @@ test('a long burst with many cursor reports is still matched report by report', 
   const { j, w, tick } = setup('');
   const s = 'abcdefghijkl';
   for (let i = 1; i <= s.length; i++) { w.change(s.slice(0, i)); w.select({ start: i, end: i }); tick(10); }
-  tick(60);
+  tick(110);
   w.commit();
   expect(j.saved.map(e => e.at)).toEqual([...s].map((_, i) => i));
   expect(j.rebuilt()).toBe(s);
@@ -148,7 +175,7 @@ test('each change keeps its own cursor report when several are saved together', 
     step('aaaaa', 2);
     tick(100);
     step('aaaaaa', 3);
-    tick(60);
+    tick(110);
     w.commit();
     expect(j.saved.map(e => e.at)).toEqual([1, 2]);
   }
@@ -159,7 +186,7 @@ test('edits keep the moment each change arrived, not the moment they were saved'
   w.change('a'); w.select({ start: 1, end: 1 });
   tick(200);
   w.change('ab'); w.select({ start: 2, end: 2 });
-  tick(60);
+  tick(110);
   w.commit();
   expect(j.saved[1].t - j.saved[0].t).toBe(200);
 });
@@ -170,7 +197,7 @@ test('a change still waiting for its cursor report waits a moment, then goes wit
   expect(w.commit()).toBeNull();
   expect(j.saved).toHaveLength(0);
   expect(w.unsaved).toBe(1);
-  tick(60);
+  tick(110);
   w.commit();
   expect(j.saved).toHaveLength(1);
   expect(w.unsaved).toBe(0);
@@ -180,8 +207,7 @@ test('simulated writing sessions: every edit lands where it really happened', ()
   // Text from two letters only, so nearly every edit sits in a run of identical letters where only the cursor can tell
   // the places apart. Actions come 30-300 ms apart; each cursor report arrives 0-10 ms before or after its change;
   // a forward delete sends none; taps move the cursor.
-  let seed = 7;
-  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const rnd = random(7);
   for (let run = 0; run < 500; run++) {
     let now = 1000;
     const j = journal();
@@ -200,7 +226,9 @@ test('simulated writing sessions: every edit lands where it really happened', ()
       let next = text;
       let at = cur;
       let report = true;
-      if (r < 0.15 && text.length) { cur = Math.floor(rnd() * (text.length + 1)); w.select({ start: cur, end: cur }); continue; }
+      // A tap is a separate gesture, at least 60 ms from the keys around it (one 40 ms after a forward delete would look
+      // exactly like that key's late cursor report, a real tie no rule can settle).
+      if (r < 0.15 && text.length) { now += 60; cur = Math.floor(rnd() * (text.length + 1)); w.select({ start: cur, end: cur }); now += 60; continue; }
       if (r < 0.65 || !text.length) { next = text.slice(0, cur) + (rnd() < 0.5 ? 'a' : 'b') + text.slice(cur); at = cur; cur += 1; }
       else if (r < 0.85 && cur > 0) { next = text.slice(0, cur - 1) + text.slice(cur); at = cur - 1; cur -= 1; }
       else if (cur < text.length) { next = text.slice(0, cur) + text.slice(cur + 1); at = cur; report = false; }
@@ -220,4 +248,142 @@ test('simulated writing sessions: every edit lands where it really happened', ()
 want ${truth}
 got  ${j.saved.map(e => e.at)}`);
   }
+});
+
+test('a tap before a long run of typing, each letter with its report, is still a tap', () => {
+  const { j, w, tick } = setup('aaaa');
+  w.select({ start: 1, end: 1 });
+  tick(10);
+  w.change('aaaaa');
+  tick(15);
+  w.select({ start: 2, end: 2 });
+  let s = 'aaaaa';
+  for (let i = 3; i <= 9; i++) { tick(40); s += 'a'; w.change(s); w.select({ start: i, end: i }); }
+  tick(100);
+  w.commit();
+  expect(j.saved.map(e => e.at)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+});
+
+test('a change whose report is late is not saved before the report can arrive, even after long typing', () => {
+  const { j, w, tick } = setup('a'.repeat(40));
+  w.select({ start: 2, end: 2 });
+  tick(1000);
+  w.commit();
+  let s = 'a'.repeat(40);
+  for (let i = 0; i < 26; i++) { s = s.slice(1); w.change(s); if (i < 25) tick(40); }
+  tick(40);
+  s = s.slice(1);
+  w.change(s);
+  tick(10);
+  w.commit();
+  tick(10);
+  w.select({ start: 1, end: 1 });
+  tick(100);
+  w.commit();
+  expect(j.saved.map(e => e.at)).toEqual([...Array(26).fill(2), 1]);
+});
+
+test('two changes, then both their reports, each report goes to its own change in order', () => {
+  const { j, w, tick } = setup('aaaa');
+  w.select({ start: 1, end: 1 });
+  tick(1000);
+  w.commit();
+  w.change('aaaaa');
+  tick(30);
+  w.change('aaaaaa');
+  tick(10);
+  w.select({ start: 2, end: 2 });
+  tick(5);
+  w.select({ start: 3, end: 3 });
+  tick(155);
+  w.change('aaaaa');
+  tick(100);
+  w.commit();
+  expect(j.saved.map(e => e.at)).toEqual([1, 2, 3]);
+});
+
+test('matching stays fast in a long text with fast typing', () => {
+  const { j, w, tick } = setup('a'.repeat(10000));
+  w.select({ start: 0, end: 0 });
+  tick(1000);
+  w.commit();
+  let s = 'a'.repeat(10000);
+  const t0 = performance.now();
+  for (let i = 1; i <= 200; i++) { tick(39); s += 'a'; w.change(s); tick(1); w.select({ start: i, end: i }); w.commit(); }
+  tick(100);
+  w.commit();
+  expect(performance.now() - t0).toBeLessThan(2000);
+  expect(j.saved.map(e => e.at)).toEqual([...Array(200).keys()]);
+});
+
+test('simulated fast typing: reports overlap the next change and still land on their own change', () => {
+  // Actions 5-80 ms apart (a held key, autocorrect), each cursor report up to 10 ms after its change or 5 ms before, so a
+  // report sometimes arrives after the next change. (Much longer lags make some sequences truly ambiguous: a report
+  // 20 ms late fits its own change and the next one equally well.) Reports keep the order of their changes, as the phone sends them.
+  const rnd = random(11);
+  let edits = 0;
+  let wrong = 0;
+  let ties = 0;
+  let first = '';
+  for (let run = 0; run < 3000; run++) {
+    let now = 1000;
+    const j = journal();
+    const w = new Writer(new Recorder('', -Infinity, () => now), (e, t) => j.save(e, t), undefined, () => now);
+    type E = { at: number; seq: number; go: () => void };
+    const evs: E[] = [];
+    let text = '';
+    let cur = 0;
+    let t = 1000;
+    let lastReport = 0;
+    const truth: number[] = [];
+    for (let step = 0; step < 40; step++) {
+      t += 5 + Math.floor(rnd() * 75);
+      const r = rnd();
+      let next = text;
+      let at = cur;
+      let report = true;
+      if (r < 0.1 && text.length) {
+        cur = Math.floor(rnd() * (text.length + 1));
+        const sel = { start: cur, end: cur };
+        t += 60; // a tap is a separate gesture
+        lastReport = Math.max(lastReport, t);
+        evs.push({ at: t, seq: evs.length, go: () => w.select(sel) });
+        t += 60;
+        continue;
+      }
+      if (r < 0.65 || !text.length) { next = text.slice(0, cur) + (rnd() < 0.5 ? 'a' : 'b') + text.slice(cur); at = cur; cur += 1; }
+      else if (r < 0.85 && cur > 0) { next = text.slice(0, cur - 1) + text.slice(cur); at = cur - 1; cur -= 1; }
+      else if (cur < text.length) { next = text.slice(0, cur) + text.slice(cur + 1); at = cur; report = false; }
+      else continue;
+      truth.push(at);
+      text = next;
+      const n = next;
+      evs.push({ at: t, seq: evs.length, go: () => w.change(n) });
+      if (report) {
+        const sel = { start: cur, end: cur };
+        const rt = Math.max(lastReport, t + Math.floor(rnd() * 16) - 5);
+        lastReport = rt;
+        evs.push({ at: rt, seq: evs.length, go: () => w.select(sel) });
+      }
+    }
+    evs.sort((a, b) => a.at - b.at || a.seq - b.seq);
+    const log: string[] = [];
+    const _sel = w.select.bind(w); const _ch = w.change.bind(w);
+    w.select = s => { log.push(`${now} sel ${s.end}`); _sel(s); };
+    w.change = n => { log.push(`${now} txt ${n}`); _ch(n); };
+    for (const e of evs) { now = e.at; e.go(); if (rnd() < 0.3) { log.push(`${now} commit`); w.commit(); } }
+    now += 200;
+    w.commit();
+    expect(j.rebuilt()).toBe(text);
+    const got = j.saved.map(e => e.at);
+    edits += truth.length;
+    const bad = differs(truth, got, j.saved.map(e => e.rm.length));
+    ties += truth.filter((a, k) => got[k] !== a).length - bad;
+    if (bad) { wrong += bad; if (process.env.SHOWALL) { const k = truth.findIndex((x, i) => got[i] !== x); const ch = log.filter(l => l.includes(' txt ')); const at = ch[k].split(' ')[0]; console.log(`run ${run} edit ${k} want ${truth[k]} got ${got[k]}: ${log.filter(l => Math.abs(+l.split(' ')[0] - +at) < 70).join(' | ')}`); } if (!first) first = `run ${run}: ${JSON.stringify(log)}
+want ${truth}
+got  ${got}`; }
+  }
+  console.log(`fast typing: ${wrong} of ${edits} edits placed differently, ${ties} more in true ties`);
+  if (wrong) console.log(first);
+  expect(wrong).toBe(0);
 });

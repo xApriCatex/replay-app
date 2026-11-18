@@ -3,36 +3,47 @@
 // saved by the next attempt, so a stored history never has a hole in it and always rebuilds the saved text.
 //
 // The text box reports the new text and the new cursor as two separate events, in either order, and a cursor move
-// (a tap) looks the same as the cursor report of a change. Events are kept with the moment they arrived and matched
-// once typing pauses: every way of pairing cursor reports with nearby changes is tried, and the one that fits best
-// wins. A pairing fits when the reported cursor is where that change would leave it, given the text before and after
-// and where the cursor was before; a report that fits no change is a cursor move. The matched cursor is the clue to
-// where the change was (deleting forward and backward over the same letter look identical); a change left with no
-// report is worked out from where the cursor was, and a deletion that did not move the cursor was a forward delete.
-// Each edit keeps the moment its change arrived, so replay keeps its true pace even when several are saved together.
+// (a tap) looks the same as the cursor report of a change. The matched cursor is the clue to where a change was
+// (deleting forward and backward over the same letter look identical), so every event is followed as it arrives by a
+// small set of running explanations, one per way of reading the events so far (this report was the cursor of that
+// change, or a tap; that change is still waiting for its report). Each explanation keeps a score: a report that fits
+// where its change would leave the cursor, given the text and where the cursor was, costs nothing; one that does not
+// costs a little; one where the cursor cannot be at all costs a lot. Explanations that end in the same state are
+// merged, keeping the better, so the work per event stays small however long the writing goes on (the usual way of
+// decoding a stream, as in Viterbi decoding). A change is saved once every explanation agrees on it, or once it is
+// old enough that nothing more that could change it can arrive. Reports are taken in the order the changes came; a change left
+// without a report is worked out from where the cursor was, and a deletion that did not move the cursor was a
+// forward delete. Each edit keeps the moment its change arrived, so replay keeps its true pace.
 import { type Edit, Recorder, steadyNow } from './edits';
 
-/** How close a cursor report must be to a change to be its cursor; also how long typing must pause before matching. */
+/** How close a cursor report must be to a change to be its cursor; also how long a change waits for its report. */
 export const SAME_CHANGE_MS = 50;
-/** Events waiting longer than this are matched even if typing has not paused. */
-const MAX_WAIT_MS = 1000;
-/** Beyond this many cursor reports in one batch, each is matched to its nearest fitting change instead of trying all. */
-const MAX_SEARCH = 8;
+/**
+ * A change this old is saved with the best explanation so far even if others still disagree: its own report and the
+ * reports of the changes right after it, which can tell its place apart, have all had time to arrive.
+ */
+export const DECIDE_MS = 2 * SAME_CHANGE_MS;
+/** Explanations kept at once; more are never needed in practice, but this caps the work if the phone floods us. */
+const MAX_HYPS = 64;
 
 export type Sel = { start: number; end: number };
-type Ev = { kind: 'sel'; sel: Sel; at: number } | { kind: 'text'; next: string; at: number };
 
-/** A report is a possible cursor for the change before it (text first) or after it (cursor first), or a move. */
-type Role = { kind: 'move' } | { kind: 'post'; change: number };
+/** One text change not yet saved. `common` is how many letters at the end are the same before and after. */
+type Change = { prev: string; next: string; at: number; common: number };
 
-type Plan = { cost: number; paired: number; dist: number; carets: number[]; cursor: Sel };
-
-/** True if a cursor at `c` after the change could be right at the end of what changed. */
-function fitsText(prev: string, next: string, c: number): boolean {
-  if (c < 0 || c > next.length) return false;
-  const after = next.slice(c);
-  return after.length <= prev.length && prev.endsWith(after);
-}
+/** One running explanation of the events so far. */
+type Hyp = {
+  cursor: Sel;
+  /** Changes still waiting for their cursor report, oldest first, with the moment they arrived. */
+  queue: { n: number; at: number }[];
+  /** A report that came first and is waiting for its change. Only possible when no change is waiting. */
+  pre: { sel: Sel; at: number } | null;
+  cost: number;
+  paired: number;
+  dist: number;
+  /** Where each unsaved change was, by its number; missing while undecided. */
+  carets: (number | undefined)[];
+};
 
 /** Where the cursor would be after the change from `before`: typing over or deleting a selection, or a key at a cursor. */
 function expected(before: Sel, d: number): number[] {
@@ -41,156 +52,158 @@ function expected(before: Sel, d: number): number[] {
   return out;
 }
 
+/** Lower cost first; on a tie, more changes with their own report; then reports closest to their changes. */
+function better(a: Hyp, b: Hyp): number {
+  return a.cost - b.cost || b.paired - a.paired || a.dist - b.dist;
+}
+
+function clone(h: Hyp): Hyp {
+  return { ...h, queue: [...h.queue], carets: [...h.carets] };
+}
+
 export class Writer {
-  private events: Ev[] = [];
+  private changes: Change[] = [];
+  private hyps: Hyp[];
   private pending: { e: Edit; text: string }[] = [];
-  /** Where the cursor was after the last matched batch. */
-  private cursor: Sel;
 
   constructor(private rec: Recorder, private save: (e: Edit, text: string) => void, sel?: Sel,
     private clock: () => number = steadyNow) {
-    this.cursor = sel ?? { start: rec.text.length, end: rec.text.length };
+    const at = rec.text.length;
+    this.hyps = [{ cursor: sel ?? { start: at, end: at }, queue: [], pre: null, cost: 0, paired: 0, dist: 0, carets: [] }];
   }
 
   /** The cursor or selection, as the text box reports it. */
   select(sel: Sel) {
-    this.events.push({ kind: 'sel', sel, at: this.clock() });
+    const t = this.clock();
+    const out: Hyp[] = [];
+    for (const h of this.hyps) {
+      this.expire(h, t);
+      // A tap (or a report whose change never comes).
+      const move = clone(h);
+      this.settle(move);
+      move.cursor = sel;
+      out.push(move);
+      // The cursor of a waiting change; any older waiting change had no report.
+      for (let j = 0; j < h.queue.length; j++) {
+        const c = clone(h);
+        for (let k = 0; k < j; k++) this.unreported(c, c.queue.shift()!.n);
+        this.paired(c, c.queue.shift()!.n, sel, t);
+        out.push(c);
+      }
+      // The cursor of a change still to come.
+      const pre = clone(h);
+      this.settle(pre);
+      pre.pre = { sel, at: t };
+      out.push(pre);
+    }
+    this.keep(out);
   }
 
   /** The whole new text, as the text box reports it. */
   change(next: string) {
-    this.events.push({ kind: 'text', next, at: this.clock() });
+    const t = this.clock();
+    const prev = this.changes.length ? this.changes[this.changes.length - 1].next : this.rec.text;
+    const max = Math.min(prev.length, next.length);
+    let common = 0;
+    while (common < max && prev[prev.length - 1 - common] === next[next.length - 1 - common]) common++;
+    const n = this.changes.length;
+    this.changes.push({ prev, next, at: t, common });
+    const out: Hyp[] = [];
+    for (const h of this.hyps) {
+      this.expire(h, t);
+      if (h.pre) {
+        const c = clone(h);
+        const { sel, at } = h.pre;
+        c.pre = null;
+        this.paired(c, n, sel, at);
+        out.push(c);
+        h.cursor = sel; // or that report was a tap, and this change waits for its own
+        h.pre = null;
+      }
+      h.queue.push({ n, at: t });
+      out.push(h);
+    }
+    this.keep(out);
   }
 
   /**
-   * Matches waiting events, turns the changes into edits and saves everything not yet saved; returns the error if a
-   * save failed. Matching waits until typing has paused for a moment, unless `all` is set (leaving the screen,
-   * turning history on or off).
+   * Saves every change that is decided, and everything not yet saved; returns the error if a save failed. `all`
+   * decides everything now (leaving the screen, turning history on or off) instead of waiting for late reports.
    */
   commit(all = false): unknown {
-    const ev = this.events;
-    if (ev.length) {
-      const now = this.clock();
-      const quiet = now - ev[ev.length - 1].at > SAME_CHANGE_MS;
-      if (all || quiet || now - ev[0].at > MAX_WAIT_MS) {
-        this.events = [];
-        this.match(ev);
+    const now = this.clock();
+    for (const h of this.hyps) {
+      this.expire(h, all ? Infinity : now);
+      if (all) this.settle(h);
+    }
+    this.keep(this.hyps);
+    const best = this.hyps[0];
+    // Decided: every explanation agrees, or the change is old enough, or everything is wanted now.
+    let f = 0;
+    while (f < this.changes.length && best.carets[f] !== undefined
+      && (all || this.changes[f].at < now - DECIDE_MS || this.hyps.every(h => h.carets[f] === best.carets[f]))) f++;
+    if (f) {
+      // Only explanations that saw these changes the same way go on (a plain loop: an undecided change is a hole).
+      this.hyps = this.hyps.filter(h => { for (let k = 0; k < f; k++) if (h.carets[k] !== best.carets[k]) return false; return true; });
+      for (let k = 0; k < f; k++) {
+        const ch = this.changes[k];
+        const ed = this.rec.change(ch.next, best.carets[k], ch.at);
+        if (ed) this.pending.push({ e: ed, text: ch.next });
+      }
+      this.changes = this.changes.slice(f);
+      for (const h of this.hyps) {
+        h.carets = h.carets.slice(f);
+        h.queue = h.queue.map(q => ({ n: q.n - f, at: q.at })); // new objects: explanations share them
       }
     }
     return this.flush();
   }
 
-  /**
-   * A report can only belong to a change within SAME_CHANGE_MS of it, so the events split into bursts wherever they are
-   * further apart than that, and each burst is matched on its own, in order, starting from where the last one left the
-   * cursor. That keeps the search small however long the batch is.
-   */
-  private match(ev: Ev[]) {
-    let start = 0;
-    for (let i = 1; i <= ev.length; i++) {
-      if (i === ev.length || ev[i].at - ev[i - 1].at > SAME_CHANGE_MS) { this.matchBurst(ev.slice(start, i)); start = i; }
-    }
+  /** Changes waiting longer than a report can take had none; a report waiting as long for its change was a tap. */
+  private expire(h: Hyp, t: number) {
+    while (h.queue.length && h.queue[0].at < t - SAME_CHANGE_MS) this.unreported(h, h.queue.shift()!.n);
+    if (h.pre && h.pre.at < t - SAME_CHANGE_MS) { h.cursor = h.pre.sel; h.pre = null; }
   }
 
-  private matchBurst(ev: Ev[]) {
-    const changes = ev.flatMap((e, i) => (e.kind === 'text' ? [i] : []));
-    if (!changes.length) {
-      const last = [...ev].reverse().find(e => e.kind === 'sel');
-      if (last?.kind === 'sel') this.cursor = last.sel;
-      return;
-    }
-    // For each report, the roles it could have.
-    const sels = ev.flatMap((e, i) => (e.kind === 'sel' ? [i] : []));
-    const options = sels.map(i => {
-      const opts: Role[] = [{ kind: 'move' }];
-      const before = changes.filter(c => c < i).pop();
-      const after = changes.find(c => c > i);
-      for (const c of [before, after]) {
-        if (c !== undefined && Math.abs(ev[c].at - ev[i].at) <= SAME_CHANGE_MS) opts.push({ kind: 'post', change: c });
-      }
-      return opts;
-    });
-
-    let best: Plan | null = null;
-    const consider = (roles: Role[]) => {
-      const p = this.score(ev, sels, roles);
-      // Equal fit: the pairing that gives more changes their own report wins (a backspace with its report, not a
-      // forward delete followed by a tap), then the one whose reports sit closest to their changes.
-      if (p && (!best || p.cost < best.cost || (p.cost === best.cost && (p.paired > best.paired
-        || (p.paired === best.paired && p.dist < best.dist))))) best = p;
-    };
-    if (sels.length <= MAX_SEARCH) {
-      const roles: Role[] = [];
-      const walk = (k: number) => {
-        if (k === sels.length) { consider(roles); return; }
-        for (const r of options[k]) { roles[k] = r; walk(k + 1); }
-      };
-      walk(0);
-    } else {
-      // Too many to try every pairing: the closest report-and-change pairs are joined first, each report and each
-      // change once; the reports left over are moves.
-      const roles: Role[] = sels.map(() => ({ kind: 'move' }));
-      const pairs = options.flatMap((o, k) => o.flatMap(r => (r.kind === 'post' ? [{ k, r, gap: Math.abs(ev[r.change].at - ev[sels[k]].at) }] : [])));
-      const taken = new Set<number>();
-      for (const { k, r } of pairs.sort((a, b) => a.gap - b.gap)) {
-        if (roles[k].kind === 'post' || taken.has(r.change)) continue;
-        roles[k] = r;
-        taken.add(r.change);
-      }
-      consider(roles);
-    }
-    const plan = best as Plan | null;
-    let k = 0;
-    for (const i of changes) {
-      const e = ev[i];
-      if (e.kind !== 'text') continue;
-      const ed = this.rec.change(e.next, plan?.carets[k++], e.at);
-      if (ed) this.pending.push({ e: ed, text: e.next });
-    }
-    if (plan) this.cursor = plan.cursor;
+  /** Nothing is waiting any more: waiting changes had no report, a waiting report was a tap. */
+  private settle(h: Hyp) {
+    while (h.queue.length) this.unreported(h, h.queue.shift()!.n);
+    if (h.pre) { h.cursor = h.pre.sel; h.pre = null; }
   }
 
-  /** Plays the events through with the given roles; null if a change got two reports. Lower cost fits better. */
-  private score(ev: Ev[], sels: number[], roles: Role[]): Plan | null {
-    const post = new Map<number, number>(); // change index -> report index
-    for (let k = 0; k < sels.length; k++) {
-      const r = roles[k];
-      if (r.kind !== 'post') continue;
-      if (post.has(r.change)) return null;
-      post.set(r.change, sels[k]);
+  /** A change with no report: typing always moves the cursor, so that is unlikely; a forward delete sends none. */
+  private unreported(h: Hyp, n: number) {
+    const ch = this.changes[n];
+    const d = ch.next.length - ch.prev.length;
+    const want = expected(h.cursor, d);
+    const caret = want[want.length - 1];
+    if (d >= 0) h.cost += 1;
+    h.cursor = { start: caret, end: caret };
+    h.carets[n] = caret;
+  }
+
+  private paired(h: Hyp, n: number, sel: Sel, at: number) {
+    const ch = this.changes[n];
+    const d = ch.next.length - ch.prev.length;
+    const caret = sel.end;
+    // The cursor can only be right after what changed: everything after it is the unchanged end of the text.
+    if (caret < 0 || caret > ch.next.length || ch.next.length - caret > ch.common) h.cost += 10;
+    else if (!expected(h.cursor, d).includes(caret)) h.cost += 1; // not where this change would leave the cursor
+    h.paired += 1;
+    h.dist += Math.abs(at - ch.at);
+    h.cursor = sel;
+    h.carets[n] = caret;
+  }
+
+  /** Merges explanations that end in the same state, keeping the better, and keeps the best few. */
+  private keep(hyps: Hyp[]) {
+    const best = new Map<string, Hyp>();
+    for (const h of hyps) {
+      const key = `${h.cursor.start},${h.cursor.end}|${h.queue.map(q => q.n).join(',')}|${h.pre ? `${h.pre.at},${h.pre.sel.start},${h.pre.sel.end}` : ''}`;
+      const old = best.get(key);
+      if (!old || better(h, old) < 0) best.set(key, h);
     }
-    let cursor = this.cursor;
-    let text = this.rec.text;
-    let cost = 0;
-    let dist = 0;
-    const carets: number[] = [];
-    for (let i = 0; i < ev.length; i++) {
-      const e = ev[i];
-      if (e.kind === 'sel') {
-        if (roles[sels.indexOf(i)].kind === 'move') cursor = e.sel;
-        continue;
-      }
-      const d = e.next.length - text.length;
-      const want = expected(cursor, d);
-      const r = post.get(i);
-      let caret: number;
-      if (r !== undefined) {
-        const rep = ev[r] as Extract<Ev, { kind: 'sel' }>;
-        caret = rep.sel.end;
-        if (!fitsText(text, e.next, caret)) cost += 10; // the cursor cannot be there after this change
-        else if (!want.includes(caret)) cost += 1; // not where this change would leave the cursor
-        dist += Math.abs(rep.at - e.at);
-        cursor = rep.sel;
-      } else {
-        // No report: typing always moves the cursor, so a missing report is unlikely; a forward delete sends none.
-        caret = want[want.length - 1];
-        if (d >= 0) cost += 1;
-        cursor = { start: caret, end: caret };
-      }
-      carets.push(caret);
-      text = e.next;
-    }
-    return { cost, paired: post.size, dist, carets, cursor };
+    this.hyps = [...best.values()].sort(better).slice(0, MAX_HYPS);
   }
 
   /** Saves waiting edits in order, stopping at the first that fails (it is tried again next time). */
@@ -209,6 +222,6 @@ export class Writer {
 
   /** Changes made on screen that are not in the journal yet. */
   get unsaved() {
-    return this.pending.length + this.events.filter(e => e.kind === 'text').length;
+    return this.pending.length + this.changes.length;
   }
 }
