@@ -20,7 +20,9 @@ export default function RootLayout() {
         <Stack.Screen name="welcome" options={{ presentation: 'fullScreenModal', gestureEnabled: false }} />
         <Stack.Screen name="write/[id]" options={{ ...pushed, title: '' }} />
         <Stack.Screen name="entry/[id]" options={{ ...pushed, title: '' }} />
-        <Stack.Screen name="replay/[id]" options={{ ...pushed, title: 'Replay' }} />
+        {/* From iOS 26 a sideways swipe anywhere on a pushed page goes back, and it took every slider drag over (robot
+            runs 11-15: the slider stayed where the finger landed). Here back is the edge swipe or the Back button only. */}
+        <Stack.Screen name="replay/[id]" options={{ ...pushed, title: 'Replay', fullScreenGestureEnabled: false }} />
         <Stack.Screen name="settings" options={{ ...pushed, title: 'Settings' }} />
       </Stack>
     </ThemeProvider>
