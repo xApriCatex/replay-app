@@ -22,6 +22,8 @@ name: Large text, and leaving the app mid-replay
 - extendedWaitUntil:
     visible: "Pause"
     timeout: 15000
+# 1.5 s of playing first, so a replay that came back reset to the start would show less than was played.
+- evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 1500) {} return 0; })()}
 - pressKey: Home
 # Maestro has no plain wait; this one holds the robot for 9 s while the app is away.
 - evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 9000) {} return 0; })()}
@@ -40,6 +42,11 @@ name: Large text, and leaving the app mid-replay
 - evalScript: ${console.log('back from away, clock ' + output.c1 + ', 3 s later ' + maestro.copiedText)}
 - assertTrue: ${maestro.copiedText == output.c1}
 - assertTrue: ${output.c1.split('/')[0].trim() != output.c1.split('/')[1].trim()}
+# Not reset to the start on return (Codex re-judge 6): the clock is past 0:00 and some text is shown.
+- assertTrue: ${output.c1.split('/')[0].trim() != '0:00'}
+- copyTextFrom:
+    id: "replay-page"
+- assertTrue: ${maestro.copiedText.replace(/^Text so far:[ ]?/, '').length > 0}
 # Everything the reader needs is on screen at this size: the page, and the slider, clock and buttons below it.
 - assertVisible:
     id: "replay-text"

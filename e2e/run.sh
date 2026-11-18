@@ -105,11 +105,12 @@ done
 FIRST="I am fine. Then I slept."
 LATER="Asked note, again. Saved later. More."
 PAUSE_S=""
-# 03b's long replay of known length: 360 keys, one every half second (about 3 min; at 4x 45 s, so the robot's slow
+# 03b's long replay of known length: 600 keys, one every half second (5 min; at 4x 75 s, so the robot's slow
 # taps and clock readings cannot run it to the end before the pause: build 21 did at 180 keys), put straight into
 # the journal with the app
 # stopped (the app reads the journal afresh each time a screen opens), and taken out again after.
-SEED_TEXT="$(python3 -c "print(('Steady seeded line, ' * 18)[:360])")"
+RUN_STARTED="$(date '+%Y-%m-%d %H:%M:%S')"  # the app log is read from here (scan below)
+SEED_TEXT="$(python3 -c "print(('Steady seeded line, ' * 30)[:600])")"
 RAN=0
 for F in $FLOWS; do
   FLOW="$HERE/flows/$F.yaml"
@@ -350,7 +351,7 @@ if [ "$RAN" -ne "$N" ]; then echo "FAILED: $RAN of $N flows ran"; FAILED=1; fi
 # part of one, and not one key at a time. The scan proves itself on sample logs first; a log that could not be
 # collected, or is empty, proves nothing, so it fails.
 python3 "$HERE/scan_log.py" --selftest || FAILED=1
-if ! xcrun simctl spawn "$UDID" log show --last 30m --style compact     --predicate "processImagePath CONTAINS \"$NAME\"" > "$OUT/app.log" 2> "$OUT/app-log-errors.txt"; then
+if ! xcrun simctl spawn "$UDID" log show --start "$RUN_STARTED" --style compact     --predicate "processImagePath CONTAINS \"$NAME\"" > "$OUT/app.log" 2> "$OUT/app-log-errors.txt"; then
   echo "FAILED: collecting the app's log failed: $(head -c 300 "$OUT/app-log-errors.txt")"; FAILED=1
 fi
 grep -n -i -E "fatal|exception|crash" "$OUT/app.log" | tail -40 || true

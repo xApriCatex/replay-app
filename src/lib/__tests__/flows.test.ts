@@ -30,24 +30,43 @@ test.each(files.map(f => [path.relative(root, f), f]))('%s uses neither eraseTex
 
 // A tap the robot thinks changed nothing is tapped again, and two quick taps in a text box select the last word, so
 // the next typing replaced it (runs 16-18, flow 05d: "offkept" lost). Every tap into the editor taps once.
+// The flow's commands in the order they run, nested ones (repeat, retry, runFlow commands) included, read from the
+// parsed YAML so no way of writing a command can slip past these checks (Codex re-judge 6: `- tapOn: { id: editor }`).
+type Cmd = Record<string, unknown>;
+function commands(list: unknown): Cmd[] {
+  if (!Array.isArray(list)) return [];
+  return list.flatMap(c => {
+    if (!c || typeof c !== 'object') return [];
+    const body = Object.values(c as Cmd)[0];
+    const inner = body && typeof body === 'object' ? (body as Cmd).commands : undefined;
+    return [c as Cmd, ...commands(inner)];
+  });
+}
+const isEditor = (v: unknown) => !!v && typeof v === 'object' && (v as Cmd).id === 'editor';
+const flowCommands = (f: string) => commands(yaml.loadAll(fs.readFileSync(f, 'utf8'))[1]);
+
 test.each(files.map(f => [path.relative(root, f), f]))('%s taps into the editor only once', (_name, f) => {
-  const text = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
-  const taps = text.match(/- tapOn:\n(?: {4}.*\n)*/g) ?? [];  for (const t of taps.filter(x => /id: "editor"/.test(x))) expect(t).toMatch(/retryTapIfNoChange: false/);
+  for (const c of flowCommands(f)) if (isEditor(c.tapOn)) expect((c.tapOn as Cmd).retryTapIfNoChange).toBe(false);
 });
 
 // A tap into the editor while it already has the keyboard selected the word under it, so the typing replaced it
 // (build 20, 05d: "All ok  zorbleplink"). The editor is tapped only right after it opens, never again on that screen
 // (a flow that carries on in an editor the last flow left open taps once at its start: 05c).
 test.each(files.map(f => [path.relative(root, f), f]))('%s taps the editor only when it has just opened', (_name, f) => {
-  const lines = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n').split('\n');
   let opened = true;
-  for (let i = 0; i < lines.length; i++) {
-    if (/^- extendedWaitUntil:/.test(lines[i]) && /id: "editor"/.test(lines.slice(i, i + 4).join('\n'))) opened = true;
-    if (/^- tapOn:/.test(lines[i]) && /^ {4}id: "editor"/.test(lines[i + 1] ?? '')) {
-      expect(`${path.basename(f)} line ${i + 1}: ${opened ? 'ok' : 'editor tapped again'}`).toMatch(/ok$/);
+  flowCommands(f).forEach((c, i) => {
+    const w = c.extendedWaitUntil as Cmd | undefined;
+    if (w && isEditor(w.visible)) opened = true;
+    if (isEditor(c.tapOn)) {
+      expect(`${path.basename(f)} command ${i + 1}: ${opened ? 'ok' : 'editor tapped again'}`).toMatch(/ok$/);
       opened = false;
     }
-  }
+  });
+});
+
+test('the tap checks see a tap however it is written', () => {
+  const taps = commands(yaml.loadAll('appId: a\n---\n- tapOn: { id: editor }\n- repeat:\n    times: 2\n    commands:\n      - tapOn: {id: "editor", retryTapIfNoChange: false}\n')[1]);
+  expect(taps.filter(c => isEditor(c.tapOn))).toHaveLength(2);
 });
 
 // Kept as robot hygiene though it was not the cause of 05d (43au): the
@@ -65,7 +84,8 @@ test('the seeded replay is long enough for the robot at 4x', () => {
   const m = run.match(/\* (\d+)\)\[:(\d+)\]\)"\)"/);
   expect(m).not.toBeNull();
   const keys = Math.min(Number(m![2]), 'Steady seeded line, '.length * Number(m![1]));
-  expect(keys * 0.5 / 4).toBeGreaterThanOrEqual(40);
+  // 40 s for the steps at their slow cloud time, plus up to three stalled clock readings each side (Codex re-judge 6).
+  expect(keys * 0.5 / 4).toBeGreaterThanOrEqual(64);
 });
 
 test('the reader catches the kind of slip that cost run 15', () => {
