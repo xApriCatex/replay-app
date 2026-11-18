@@ -28,13 +28,16 @@ export function tap() {
   if (Platform.OS !== 'web' && on) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 }
 
-export function Screen({ children, edges = ['top', 'left', 'right'], footer }: {
+export function Screen({ children, edges = ['top', 'left', 'right'], footer, scrollEnabled = true }: {
   children: ReactNode; edges?: ('top' | 'left' | 'right' | 'bottom')[]; footer?: ReactNode;
+  /** Off while a slider on the page is being dragged, so the page's scrolling does not take the drag over. A page that
+   * fits on screen does not bounce either: its bounce took sideways drags over the same way (robot run 12). */
+  scrollEnabled?: boolean;
 }) {
   const st = useSt();
   return (
     <SafeAreaView style={st.screen} edges={edges}>
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[st.scroll, footer ? { paddingBottom: 24 } : null]} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+      <ScrollView scrollEnabled={scrollEnabled} alwaysBounceVertical={false} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[st.scroll, footer ? { paddingBottom: 24 } : null]} keyboardShouldPersistTaps="handled">{children}</ScrollView>
       {footer}
     </SafeAreaView>
   );

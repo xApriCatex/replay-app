@@ -28,6 +28,9 @@ export default function ReplayScreen() {
   const [still, setStill] = useState(false);
   // Set while stepping: exactly how many edits are shown, so edits that share a moment are each a step of their own.
   const [step, setStep] = useState<number | null>(null);
+  // While the slider is held the page does not scroll: a sideways drag that wanders a little up or down was taken over
+  // by the page and cancelled, leaving the slider where the finger first landed (robot run 12).
+  const [dragging, setDragging] = useState(false);
   const msRef = useRef(0);
   useEffect(() => { msRef.current = ms; }, [ms]);
 
@@ -86,7 +89,7 @@ export default function ReplayScreen() {
   };
 
   return (
-    <Screen edges={['left', 'right', 'bottom']}>
+    <Screen edges={['left', 'right', 'bottom']} scrollEnabled={!dragging}>
       <View style={st.page} accessible accessibilityLabel={`Text so far: ${f.text || 'empty'}`} testID="replay-page">
         <Text style={st.text} testID="replay-text">
           {render(f.text, f.ghosts, f.caret, playing || !atEnd, still, st, c.ghost)}
@@ -95,7 +98,8 @@ export default function ReplayScreen() {
       <Text style={st.banner} accessibilityLiveRegion="polite" testID="replay-banner">
         {banner ? (banner.kind === 'sitting' ? `Later, after ${span(banner.real)}` : `Paused ${span(banner.real)}`) : ' '}
       </Text>
-      <Scrubber tl={tl} ms={ms} onSeek={m => { setPlaying(false); setStep(null); setMs(m); }} onStep={d => goTo(f.n + d)} />
+      <Scrubber tl={tl} ms={ms} onSeek={m => { setPlaying(false); setStep(null); setMs(m); }} onStep={d => goTo(f.n + d)}
+        onHold={setDragging} />
       <View style={st.clockRow}>
         <Text style={st.clock} testID="replay-clock">{clock(ms)} / {clock(tl.duration)}</Text>
         <Muted>Written over {span(tl.realDuration)}{tl.sittings > 1 ? `, ${tl.sittings} sittings` : ''}</Muted>
@@ -153,7 +157,9 @@ function Ctl({ label, glyph, onPress, testID, wide }: { label: string; glyph: st
 }
 
 /** The slider: drag or tap to move through the writing; ticks show long pauses and new sittings. */
-function Scrubber({ tl, ms, onSeek, onStep }: { tl: Timeline; ms: number; onSeek: (ms: number) => void; onStep: (d: number) => void }) {
+function Scrubber({ tl, ms, onSeek, onStep, onHold }: {
+  tl: Timeline; ms: number; onSeek: (ms: number) => void; onStep: (d: number) => void; onHold: (held: boolean) => void;
+}) {
   const st = useSt();
   const w = useRef(1);
   const left = useRef(0);
@@ -167,8 +173,15 @@ function Scrubber({ tl, ms, onSeek, onStep }: { tl: Timeline; ms: number; onSeek
       onMoveShouldSetResponder={() => true}
       // locationX is measured from whatever view is under the finger, so once a drag leaves the slider it is wrong
       // (dragging past the end stopped short: robot run 11). The slider's own left edge is fixed at the first touch.
-      onResponderGrant={e => { left.current = e.nativeEvent.pageX - e.nativeEvent.locationX; seek(e.nativeEvent.locationX); }}
+      onResponderGrant={e => {
+        onHold(true);
+        left.current = e.nativeEvent.pageX - e.nativeEvent.locationX;
+        seek(e.nativeEvent.locationX);
+      }}
       onResponderMove={e => seek(e.nativeEvent.pageX - left.current)}
+      onResponderTerminationRequest={() => false}
+      onResponderRelease={() => onHold(false)}
+      onResponderTerminate={() => onHold(false)}
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel="Position in the writing"
