@@ -135,10 +135,13 @@ except Exception as e:
     [ -n "$DBF" ] && echo "Entries in the journal now: $(python3 -c 'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute("select text from entries").fetchall())' "$DBF" 2>&1)"
     # The installed bundle is named after the app id, the program inside it after the app.
     # Which step of the flow failed, and the three before it (Maestro's own record, so the log alone says where).
-    python3 - "$OUT/$F/debug" <<'PY' || true
+    python3 - "$OUT/$F" <<'PY' || true
 import json, sys
 from pathlib import Path
-for p in sorted(Path(sys.argv[1]).glob('commands*.json')):
+found = sorted(Path(sys.argv[1]).rglob('commands*.json'))
+if not found:
+    print('(no step record from Maestro under %s: %s)' % (sys.argv[1], ', '.join(p.name for p in Path(sys.argv[1]).rglob('*'))[:300]))
+for p in found:
     steps = json.loads(p.read_text())
     for i, s in enumerate(steps):
         st = (s.get('metadata') or {}).get('status')

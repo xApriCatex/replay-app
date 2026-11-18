@@ -86,6 +86,8 @@ name: The replay plays, pauses, steps and seeks
 # to settle (it never does while playing): a late tap would land at the end and start it over (run 4).
 - tapOn:
     id: "play"
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
 - tapOn:
     id: "play"
     waitToSettleTimeoutMs: 300
