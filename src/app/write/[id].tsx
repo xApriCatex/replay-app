@@ -51,8 +51,15 @@ export default function Write() {
     return !err && !writer.unsaved;
   }, [writer]);
 
+  /** Waits until the last change's cursor report has had time to arrive, so its place comes from the report. */
+  const settled = useCallback(() => new Promise<void>(done => {
+    const ms = writer.settleIn();
+    if (ms) setTimeout(done, ms); else done();
+  }), [writer]);
+
   // Back button, swipe back or Done: everything is saved first; if it cannot be, the user is asked before losing it.
-  const release = usePreventRemove(dirty && !exit, ({ repeat }) => {
+  const release = usePreventRemove(dirty && !exit, async ({ repeat }) => {
+    await settled();
     if (commit(true)) { setExit(() => repeat); return; }
     void confirm('Your last changes are not saved', 'Replay could not write them to the phone. If you leave now they are lost.',
       'Leave without saving').then(ok => { if (ok) setExit(() => repeat); });
@@ -79,6 +86,7 @@ export default function Write() {
   };
 
   const toggle = async () => {
+    await settled();
     if (!commit(true)) return; // history starts or stops at the saved text, so the text must be saved first
     if (history) {
       const ok = await confirm('Turn off history for this entry?',
@@ -90,6 +98,7 @@ export default function Write() {
   };
 
   const done = async () => {
+    await settled();
     if (!commit(true) && !(await confirm('Your last changes are not saved',
       'Replay could not write them to the phone. If you leave now they are lost.', 'Leave without saving'))) return;
     release();

@@ -28,16 +28,19 @@ const MAX_HYPS = 64;
 
 export type Sel = { start: number; end: number };
 
-/** One text change not yet saved. `common` is how many letters at the end are the same before and after. */
-type Change = { prev: string; next: string; at: number; common: number };
+/**
+ * One text change not yet saved. `common` is how many letters at the end are the same before and after; `top` is the
+ * furthest the cursor can be after it (Infinity when the change replaced letters and the start is not known).
+ */
+type Change = { prev: string; next: string; at: number; common: number; top: number };
 
 /** One running explanation of the events so far. */
 type Hyp = {
   cursor: Sel;
   /** Changes still waiting for their cursor report, oldest first, with the moment they arrived. */
   queue: { n: number; at: number }[];
-  /** A report that came first and is waiting for its change. Only possible when no change is waiting. */
-  pre: { sel: Sel; at: number } | null;
+  /** Reports that came first and are waiting for their changes, oldest first. Only possible when no change is waiting. */
+  pre: { sel: Sel; at: number }[];
   cost: number;
   paired: number;
   dist: number;
@@ -58,7 +61,7 @@ function better(a: Hyp, b: Hyp): number {
 }
 
 function clone(h: Hyp): Hyp {
-  return { ...h, queue: [...h.queue], carets: [...h.carets] };
+  return { ...h, queue: [...h.queue], pre: [...h.pre], carets: [...h.carets] };
 }
 
 export class Writer {
@@ -69,7 +72,7 @@ export class Writer {
   constructor(private rec: Recorder, private save: (e: Edit, text: string) => void, sel?: Sel,
     private clock: () => number = steadyNow) {
     const at = rec.text.length;
-    this.hyps = [{ cursor: sel ?? { start: at, end: at }, queue: [], pre: null, cost: 0, paired: 0, dist: 0, carets: [] }];
+    this.hyps = [{ cursor: sel ?? { start: at, end: at }, queue: [], pre: [], cost: 0, paired: 0, dist: 0, carets: [] }];
   }
 
   /** The cursor or selection, as the text box reports it. */
@@ -90,10 +93,10 @@ export class Writer {
         this.paired(c, c.queue.shift()!.n, sel, t);
         out.push(c);
       }
-      // The cursor of a change still to come.
+      // The cursor of a change still to come (any change still waiting had no report).
       const pre = clone(h);
-      this.settle(pre);
-      pre.pre = { sel, at: t };
+      while (pre.queue.length) this.unreported(pre, pre.queue.shift()!.n);
+      pre.pre.push({ sel, at: t });
       out.push(pre);
     }
     this.keep(out);
@@ -106,20 +109,26 @@ export class Writer {
     const max = Math.min(prev.length, next.length);
     let common = 0;
     while (common < max && prev[prev.length - 1 - common] === next[next.length - 1 - common]) common++;
+    let head = 0;
+    while (head < max && prev[head] === next[head]) head++;
+    // Letters only added or only taken away: the change starts at most `head` in, so the cursor ends at most that far
+    // plus what was added. Otherwise letters were replaced and only the end of the text bounds the cursor.
+    const top = head + common >= max ? head + Math.max(0, next.length - prev.length) : Infinity;
     const n = this.changes.length;
-    this.changes.push({ prev, next, at: t, common });
+    this.changes.push({ prev, next, at: t, common, top });
     const out: Hyp[] = [];
     for (const h of this.hyps) {
       this.expire(h, t);
-      if (h.pre) {
+      // The cursor of this change is one of the waiting reports; the ones before it were taps.
+      for (let j = 0; j < h.pre.length; j++) {
         const c = clone(h);
-        const { sel, at } = h.pre;
-        c.pre = null;
+        for (let k = 0; k < j; k++) c.cursor = c.pre.shift()!.sel;
+        const { sel, at } = c.pre.shift()!;
         this.paired(c, n, sel, at);
         out.push(c);
-        h.cursor = sel; // or that report was a tap, and this change waits for its own
-        h.pre = null;
       }
+      // Or they were all taps, and this change waits for its own report.
+      while (h.pre.length) h.cursor = h.pre.shift()!.sel;
       h.queue.push({ n, at: t });
       out.push(h);
     }
@@ -162,13 +171,13 @@ export class Writer {
   /** Changes waiting longer than a report can take had none; a report waiting as long for its change was a tap. */
   private expire(h: Hyp, t: number) {
     while (h.queue.length && h.queue[0].at < t - SAME_CHANGE_MS) this.unreported(h, h.queue.shift()!.n);
-    if (h.pre && h.pre.at < t - SAME_CHANGE_MS) { h.cursor = h.pre.sel; h.pre = null; }
+    while (h.pre.length && h.pre[0].at < t - SAME_CHANGE_MS) h.cursor = h.pre.shift()!.sel;
   }
 
   /** Nothing is waiting any more: waiting changes had no report, a waiting report was a tap. */
   private settle(h: Hyp) {
     while (h.queue.length) this.unreported(h, h.queue.shift()!.n);
-    if (h.pre) { h.cursor = h.pre.sel; h.pre = null; }
+    while (h.pre.length) h.cursor = h.pre.shift()!.sel;
   }
 
   /** A change with no report: typing always moves the cursor, so that is unlikely; a forward delete sends none. */
@@ -186,8 +195,9 @@ export class Writer {
     const ch = this.changes[n];
     const d = ch.next.length - ch.prev.length;
     const caret = sel.end;
-    // The cursor can only be right after what changed: everything after it is the unchanged end of the text.
-    if (caret < 0 || caret > ch.next.length || ch.next.length - caret > ch.common) h.cost += 10;
+    // The cursor can only be right after what changed: everything after it is the unchanged end of the text, and
+    // everything before the change is the unchanged start.
+    if (caret < 0 || caret > ch.top || ch.next.length - caret > ch.common) h.cost += 10;
     else if (!expected(h.cursor, d).includes(caret)) h.cost += 1; // not where this change would leave the cursor
     h.paired += 1;
     h.dist += Math.abs(at - ch.at);
@@ -199,7 +209,7 @@ export class Writer {
   private keep(hyps: Hyp[]) {
     const best = new Map<string, Hyp>();
     for (const h of hyps) {
-      const key = `${h.cursor.start},${h.cursor.end}|${h.queue.map(q => q.n).join(',')}|${h.pre ? `${h.pre.at},${h.pre.sel.start},${h.pre.sel.end}` : ''}`;
+      const key = `${h.cursor.start},${h.cursor.end}|${h.queue.map(q => q.n).join(',')}|${h.pre.map(r => `${r.at},${r.sel.start},${r.sel.end}`).join(';')}`;
       const old = best.get(key);
       if (!old || better(h, old) < 0) best.set(key, h);
     }
@@ -218,6 +228,15 @@ export class Writer {
       this.pending.shift();
     }
     return null;
+  }
+
+  /**
+   * How long until the newest change has had time for its cursor report (0 if nothing waits). Leaving the screen or
+   * switching history waits this long first, so the last change is placed by its report and not by a guess.
+   */
+  settleIn(): number {
+    const last = this.changes[this.changes.length - 1];
+    return last ? Math.max(0, last.at + SAME_CHANGE_MS + 1 - this.clock()) : 0;
   }
 
   /** Changes made on screen that are not in the journal yet. */

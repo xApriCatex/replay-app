@@ -21,19 +21,23 @@ function journal() {
 
 /**
  * How many edits land on different letters than in `truth`. Each letter is followed by who typed it, so deleting
- * the first or the second of two identical letters is a different edit. One exception, a true tie: two deletions
- * close together in a run of identical letters, with one cursor report between them, read the same either way (the
- * first deleted forward and the second backspaced, or the other way round), and either way removes the same two
- * letters; an edit only counts when the letters still differ after the next edit too.
+ * the first or the second of two identical letters is a different edit. One exception, a true tie: two one-letter
+ * deletions of the same letter, under 50 ms apart, with one cursor report between them, read the same either way
+ * (the first deleted forward and the second backspaced, or the other way round) and remove the same two letters.
+ * Only such a pair is let off, and only when the letters agree again right after it.
  */
-function differs(truth: number[], got: number[], rm: number[]) {
+function differs(truth: number[], saved: Edit[]) {
+  const got = saved.map(e => e.at);
   const play = (ats: number[]) => {
     const ids: number[] = [];
-    return ats.map((at, k) => { ids.splice(at, rm[k], ...(rm[k] ? [] : [k])); return ids.join(); });
+    return ats.map((at, k) => { ids.splice(at, saved[k].rm.length, ...(saved[k].rm ? [] : [k])); return ids.join(); });
   };
   const a = play(truth);
   const b = play(got);
-  return a.filter((s, k) => s !== b[k] && (k + 1 === a.length || a[k + 1] !== b[k + 1])).length;
+  const tie = (k: number) => k + 1 < saved.length && a[k + 1] === b[k + 1]
+    && [k, k + 1].every(i => saved[i].rm.length === 1 && !saved[i].ins)
+    && saved[k].rm === saved[k + 1].rm && saved[k + 1].t - saved[k].t < 50;
+  return a.filter((s, k) => s !== b[k] && !tie(k)).length;
 }
 
 /** A seeded random number generator (mulberry32), so a failing run can be repeated. */
@@ -302,6 +306,47 @@ test('two changes, then both their reports, each report goes to its own change i
   expect(j.saved.map(e => e.at)).toEqual([1, 2, 3]);
 });
 
+test('a report is not moved onto a later change where the cursor cannot be (Codex re-read 4)', () => {
+  // "aaabaa", cursor 5: backspace (b's neighbour), report 4; backspace over "b", report 3; forward delete, no report.
+  const { j, w, tick } = setup('aaabaa');
+  w.select({ start: 5, end: 5 });
+  tick(1000);
+  w.commit();
+  w.change('aaaba'); tick(40); w.select({ start: 4, end: 4 }); tick(10); w.commit();
+  tick(2); w.change('aaaa'); tick(41); w.select({ start: 3, end: 3 }); tick(6); w.change('aaa'); tick(2); w.commit();
+  tick(50); w.commit(); tick(100); w.commit();
+  expect(j.saved.map(e => e.at)).toEqual([4, 3, 3]);
+});
+
+test('two cursor reports that both come before their changes each find their own (Codex re-read 4)', () => {
+  const { j, w, tick } = setup('aaaa');
+  w.select({ start: 1, end: 1 });
+  tick(1000);
+  w.commit();
+  w.select({ start: 2, end: 2 }); tick(5); w.select({ start: 3, end: 3 }); tick(5); w.change('aaaaa'); tick(5); w.change('aaaaaa');
+  tick(200);
+  w.commit();
+  expect(j.saved.map(e => e.at)).toEqual([1, 2]);
+});
+
+test("leaving waits for the last change's cursor report instead of guessing (Codex re-read 4)", () => {
+  // "aaaa", cursor 2, backspace; Done is tapped 10 ms later, the cursor report (1) arrives at 20 ms.
+  const { j, w, tick } = setup('aaaa');
+  w.select({ start: 2, end: 2 });
+  tick(1000);
+  w.commit();
+  w.change('aaa');
+  tick(10);
+  const wait = w.settleIn();
+  expect(wait).toBeGreaterThan(0);
+  tick(10);
+  w.select({ start: 1, end: 1 });
+  tick(wait - 10);
+  expect(w.settleIn()).toBe(0);
+  w.commit(true);
+  expect(j.saved.map(e => e.at)).toEqual([1]);
+});
+
 test('matching stays fast in a long text with fast typing', () => {
   const { j, w, tick } = setup('a'.repeat(10000));
   w.select({ start: 0, end: 0 });
@@ -377,7 +422,7 @@ test('simulated fast typing: reports overlap the next change and still land on t
     expect(j.rebuilt()).toBe(text);
     const got = j.saved.map(e => e.at);
     edits += truth.length;
-    const bad = differs(truth, got, j.saved.map(e => e.rm.length));
+    const bad = differs(truth, j.saved);
     ties += truth.filter((a, k) => got[k] !== a).length - bad;
     if (bad) { wrong += bad; if (process.env.SHOWALL) { const k = truth.findIndex((x, i) => got[i] !== x); const ch = log.filter(l => l.includes(' txt ')); const at = ch[k].split(' ')[0]; console.log(`run ${run} edit ${k} want ${truth[k]} got ${got[k]}: ${log.filter(l => Math.abs(+l.split(' ')[0] - +at) < 70).join(' | ')}`); } if (!first) first = `run ${run}: ${JSON.stringify(log)}
 want ${truth}
