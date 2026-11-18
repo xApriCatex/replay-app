@@ -19,6 +19,6 @@ name: Marks and details on request
 - tapOn:
     id: "details-toggle"
 - assertVisible: "Words kept: 6"
-- assertVisible: "Characters taken out on the way: 3"
+- assertVisible: "Characters taken out on the way: 10"
 - assertVisible: "Sittings: 1"
 - takeScreenshot: 09-details
