@@ -30,7 +30,8 @@ export type Sel = { start: number; end: number };
 
 /**
  * One text change not yet saved. `common` is how many letters at the end are the same before and after; `top` is the
- * furthest the cursor can be after it (Infinity when the change replaced letters and the start is not known).
+ * furthest the cursor can be after it if letters were only added or only taken away (Infinity when letters were
+ * replaced); a replacement that rewrote letters it kept can leave the cursor further on, so that is allowed but costs.
  */
 type Change = { prev: string; next: string; at: number; common: number; top: number };
 
@@ -197,7 +198,10 @@ export class Writer {
     const caret = sel.end;
     // The cursor can only be right after what changed: everything after it is the unchanged end of the text, and
     // everything before the change is the unchanged start.
-    if (caret < 0 || caret > ch.top || ch.next.length - caret > ch.common) h.cost += 10;
+    if (caret < 0 || caret > ch.next.length || ch.next.length - caret > ch.common) h.cost += 10;
+    // Further on only if the change rewrote letters it kept (autocorrect): believable for typing where the cursor was
+    // headed anyway, unusual for a deletion, and impossible anywhere else.
+    else if (caret > ch.top) h.cost += !expected(h.cursor, d).includes(caret) ? 10 : d > 0 ? 0 : 1;
     else if (!expected(h.cursor, d).includes(caret)) h.cost += 1; // not where this change would leave the cursor
     h.paired += 1;
     h.dist += Math.abs(at - ch.at);

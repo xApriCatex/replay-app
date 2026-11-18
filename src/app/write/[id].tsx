@@ -51,11 +51,16 @@ export default function Write() {
     return !err && !writer.unsaved;
   }, [writer]);
 
-  /** Waits until the last change's cursor report has had time to arrive, so its place comes from the report. */
-  const settled = useCallback(() => new Promise<void>(done => {
-    const ms = writer.settleIn();
-    if (ms) setTimeout(done, ms); else done();
-  }), [writer]);
+  /**
+   * Waits until the last change's cursor report has had time to arrive, so its place comes from the report; waits
+   * again if more typing arrives meanwhile, but never more than a second in all (then the best guess is used).
+   */
+  const settled = useCallback(async () => {
+    const end = Date.now() + 1000;
+    for (let ms = writer.settleIn(); ms && Date.now() < end; ms = writer.settleIn()) {
+      await new Promise(done => setTimeout(done, ms));
+    }
+  }, [writer]);
 
   // Back button, swipe back or Done: everything is saved first; if it cannot be, the user is asked before losing it.
   const release = usePreventRemove(dirty && !exit, async ({ repeat }) => {

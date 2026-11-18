@@ -24,9 +24,10 @@ function journal() {
  * the first or the second of two identical letters is a different edit. One exception, a true tie: two one-letter
  * deletions of the same letter, under 50 ms apart, with one cursor report between them, read the same either way
  * (the first deleted forward and the second backspaced, or the other way round) and remove the same two letters.
- * Only such a pair is let off, and only when the letters agree again right after it.
+ * Only such a pair is let off, only when the letters agree again right after it, and only when the one cursor report
+ * near it fits both readings.
  */
-function differs(truth: number[], saved: Edit[]) {
+function differs(truth: number[], saved: Edit[], reports: { at: number; pos: number }[]) {
   const got = saved.map(e => e.at);
   const play = (ats: number[]) => {
     const ids: number[] = [];
@@ -36,7 +37,11 @@ function differs(truth: number[], saved: Edit[]) {
   const b = play(got);
   const tie = (k: number) => k + 1 < saved.length && a[k + 1] === b[k + 1]
     && [k, k + 1].every(i => saved[i].rm.length === 1 && !saved[i].ins)
-    && saved[k].rm === saved[k + 1].rm && saved[k + 1].t - saved[k].t < 50;
+    && saved[k].rm === saved[k + 1].rm && saved[k + 1].t - saved[k].t < 50
+    // ...and the reports cannot tell the readings apart: one report near the pair, where both readings leave the cursor.
+    && (r => r.length === 1 && r[0].pos === Math.min(got[k], got[k + 1]) && r[0].pos === Math.min(truth[k], truth[k + 1]))(
+      reports.filter(x => x.at >= saved[k].t - 5 && x.at <= saved[k + 1].t + 10 // the simulation's report lag
+        && x.pos !== Math.min(got[k], got[k + 1]) + 1)); // the cursor before the pair: an earlier key's late report
   return a.filter((s, k) => s !== b[k] && !tie(k)).length;
 }
 
@@ -347,6 +352,35 @@ test("leaving waits for the last change's cursor report instead of guessing (Cod
   expect(j.saved.map(e => e.at)).toEqual([1]);
 });
 
+test('an autocorrect that rewrites a letter it keeps still gets its own cursor report (Codex re-read 5)', () => {
+  // "aababbb", cursor 4: the "a" before the cursor becomes "bba" (report 6), then again (report 8, just before it).
+  const { j, w, tick } = setup('aababbb');
+  w.select({ start: 4, end: 4 });
+  tick(1000);
+  w.commit();
+  w.change('aabbbabbb'); tick(2); w.select({ start: 6, end: 6 }); tick(37); w.select({ start: 8, end: 8 }); tick(2);
+  w.change('aabbbbbabbb');
+  tick(200);
+  w.commit();
+  expect(j.saved.map(e => e.at)).toEqual([3, 5]);
+  expect(j.saved.reduce(apply, 'aababbb')).toBe('aabbbbbabbb');
+});
+
+test('typing while Done waits makes it wait again, and both changes keep their own reports (Codex re-read 5)', () => {
+  // "aaaa", cursor 3: backspace, Done at 10 ms, report 2 at 20, another backspace at 40, report 1 at 60.
+  const { j, w, tick } = setup('aaaa');
+  w.select({ start: 3, end: 3 });
+  tick(1000);
+  w.commit();
+  w.change('aaa'); tick(20); w.select({ start: 2, end: 2 }); tick(20); w.change('aa');
+  tick(11);
+  expect(w.settleIn()).toBeGreaterThan(0); // the screen's wait loop asks again here and keeps waiting
+  tick(9); w.select({ start: 1, end: 1 });
+  tick(w.settleIn());
+  w.commit(true);
+  expect(j.saved.map(e => e.at)).toEqual([2, 1]);
+});
+
 test('matching stays fast in a long text with fast typing', () => {
   const { j, w, tick } = setup('a'.repeat(10000));
   w.select({ start: 0, end: 0 });
@@ -422,7 +456,7 @@ test('simulated fast typing: reports overlap the next change and still land on t
     expect(j.rebuilt()).toBe(text);
     const got = j.saved.map(e => e.at);
     edits += truth.length;
-    const bad = differs(truth, j.saved);
+    const bad = differs(truth, j.saved, log.filter(l => l.includes(' sel ')).map(l => ({ at: +l.split(' ')[0], pos: +l.split(' ')[2] })));
     ties += truth.filter((a, k) => got[k] !== a).length - bad;
     if (bad) { wrong += bad; if (process.env.SHOWALL) { const k = truth.findIndex((x, i) => got[i] !== x); const ch = log.filter(l => l.includes(' txt ')); const at = ch[k].split(' ')[0]; console.log(`run ${run} edit ${k} want ${truth[k]} got ${got[k]}: ${log.filter(l => Math.abs(+l.split(' ')[0] - +at) < 70).join(' | ')}`); } if (!first) first = `run ${run}: ${JSON.stringify(log)}
 want ${truth}
