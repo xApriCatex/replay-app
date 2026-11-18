@@ -148,7 +148,7 @@ for p in found:
         if st == 'FAILED':
             print('Failed step %d: %s' % (i + 1, json.dumps(s.get('command'))[:300]))
             for b in steps[max(0, i - 3):i]:
-                print('  after: %s' % json.dumps(b.get('command'))[:200])
+                print('  after (%s ms): %s' % ((b.get('metadata') or {}).get('duration'), json.dumps(b.get('command'))[:200]))
 PY
     # The program sits inside a bundle named after the app id: .../app.replayjournal-123.app/Replay
     PID="$(pgrep -f "\.app/$NAME\$" | head -1)"

@@ -84,12 +84,12 @@ name: The replay plays, pauses, steps and seeks
 - takeScreenshot: 05-replay-pause
 # Play, then pause: once paused, the clock and text hold still for 3 s. The second tap must not wait for the screen
 # to settle (it never does while playing): a late tap would land at the end and start it over (run 4).
+# Both taps in one command, 0.8 s apart: two separate taps each look the button up again, which on the CI Mac took
+# longer than the rest of the playback (runs 4-6).
 - tapOn:
     id: "play"
-    waitToSettleTimeoutMs: 300
-    retryTapIfNoChange: false
-- tapOn:
-    id: "play"
+    repeat: 2
+    delay: 800
     waitToSettleTimeoutMs: 300
     retryTapIfNoChange: false
 - extendedWaitUntil:
