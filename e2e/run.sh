@@ -195,8 +195,10 @@ PY
       echo "The app was not running when the flow failed (processes with its name: $(pgrep -fl "$NAME" | head -3))."
     fi
     # 01 gives consent and 02 writes the entry every later flow reads: without them nothing else can pass.
+    # The 05 flows build the "All ok" entry every later flow's stored-data check counts, so after one fails the rest
+    # only fail with it (builds 18-19: about 15 free Mac minutes each, of 500 a month); the run stops there too.
     case "$F" in
-      01-*|02-*) break ;;
+      01-*|02-*|05*) echo "Stopping: the flows after $F depend on what it leaves behind."; break ;;
       08b-*|08e-*) check block off || true ;; # never leave the journal refusing saves for the flows after
       03b-*) xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1; check unseed "$SEED_TEXT" "$OUT/seed-snapshot.json" || true ;; # nor the seeded entry in
     esac
