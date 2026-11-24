@@ -171,3 +171,33 @@ describe('words for people', () => {
     expect(apply('a', { t: 0, at: 1, rm: '', ins: 'b' })).toBe('ab');
   });
 });
+
+describe('QA sweep 2026-11-24', () => {
+  test('B10: Details and the marks count a replacement the same, in visible characters', () => {
+    const tl = new Timeline('', [
+      { t: 0, at: 0, rm: '', ins: 'A red fox.' },
+      { t: 100, at: 2, rm: 'red fox', ins: 'blue jay' },
+    ]);
+    const rewrite = processMarks(tl).find(m => m.kind === 'rewrite');
+    expect(rewrite?.amount).toBe(7);
+    expect(numbers(tl).takenOut).toBe(7);
+  });
+  test('B10: deleting one flag is one character taken out, and no rewrite mark', () => {
+    const flag = '\u{1F1EC}\u{1F1E7}';
+    const tl = new Timeline('', [{ t: 0, at: 0, rm: '', ins: `Hi ${flag}` }, { t: 100, at: 3, rm: flag, ins: '' }]);
+    expect(numbers(tl).takenOut).toBe(1);
+    expect(processMarks(tl)).toEqual([]);
+  });
+  test('B16: a divider of punctuation is not a word; hyphenated and quoted words still are', () => {
+    const tl = (s: string) => new Timeline('', [{ t: 0, at: 0, rm: '', ins: s }]);
+    expect(numbers(tl('---')).kept).toBe(0);
+    expect(numbers(tl("well-known don't ’tis 42 -- end")).kept).toBe(5);
+  });
+  test('B13: a paste and a big cut are both marks on the slider', () => {
+    const p = 'twenty characters!!!';
+    const tl = new Timeline('', [{ t: 0, at: 0, rm: '', ins: p }, { t: 100, at: 0, rm: p, ins: '' }]);
+    expect(tl.marks.map(m => m.kind).sort()).toEqual(['block', 'cut']);
+    expect(tl.bannerAt(tl.timeOf(2))).toBeUndefined();
+    expect(say(tl, 1)).toBe(`deleted "${p}"`);
+  });
+});

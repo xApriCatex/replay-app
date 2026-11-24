@@ -3,12 +3,13 @@
 // replay does not start by itself and nothing fades: each step is shown whole. With VoiceOver it does not start by
 // itself either, and opens on the finished text, to be stepped through. Leaving the app pauses it.
 import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState, type LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Body, Chip, Chips, Muted, Screen } from '@/components/ui';
-import { getEntry, loadEdits } from '@/lib/journal';
-import { clock, describe, GHOST_MS, pieces, span, Timeline } from '@/lib/replay';
+import { Body, Button, Chip, Chips, Muted, Screen } from '@/components/ui';
+import { monoNow } from '@/lib/edits';
+import { readHistory } from '@/lib/history';
+import { clock, describe, GHOST_MS, opening, type Pref, pieces, span, type Timeline } from '@/lib/replay';
 import { F, NUM, S, themed, useC } from '@/theme';
 
 const SPEEDS = [1, 2, 4] as const;
@@ -17,11 +18,9 @@ export default function ReplayScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const st = useSt();
   const c = useC();
-  const tl = useMemo(() => {
-    const e = getEntry(id);
-    if (!e) return null;
-    try { return new Timeline(e.base, loadEdits(id), e.text); } catch { return null; }
-  }, [id]);
+  // A read that fails says so and offers Try again; it is never shown as "no writing history" (QA sweep 2026-11-24, B07).
+  const [read, setRead] = useState(() => readHistory(id));
+  const tl = read.kind === 'ok' ? read.tl : null;
   const [ms, setMs] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
@@ -30,29 +29,38 @@ export default function ReplayScreen() {
   const [step, setStep] = useState<number | null>(null);
   const msRef = useRef(0);
   useEffect(() => { msRef.current = ms; }, [ms]);
+  // Set once the reader has taken over (played, paused, stepped, dragged) or left the app: from then on a late answer
+  // about their settings never starts the replay or moves it (QA sweep 2026-11-24, B11).
+  const moved = useRef(false);
 
+  // Each setting is asked on its own; one that cannot be read counts as unknown, and unknown never starts the replay by
+  // itself (B09: a failed Reduce Motion query used to start it, even with VoiceOver on). The rules are in opening().
   useEffect(() => {
     let live = true;
-    Promise.all([AccessibilityInfo.isReduceMotionEnabled(), AccessibilityInfo.isScreenReaderEnabled()]).then(([r, sr]) => {
+    const ask = (q: () => Promise<boolean>): Promise<Pref> => q().then(v => v, () => undefined);
+    void Promise.all([ask(AccessibilityInfo.isReduceMotionEnabled), ask(AccessibilityInfo.isScreenReaderEnabled)]).then(([r, sr]) => {
       if (!live) return;
-      setStill(r);
-      if (sr && tl) { setStep(tl.length); setMs(tl.duration); } else if (!r) setPlaying(true);
-    }).catch(() => { if (live) setPlaying(true); });
+      const o = opening(r, sr);
+      setStill(o.still);
+      if (moved.current || !tl) return;
+      if (o.finished) { setStep(tl.length); setMs(tl.duration); } else if (o.autoplay && AppState.currentState !== 'background') setPlaying(true);
+    });
     return () => { live = false; };
   }, [tl]);
 
   // Pause when the app goes to the background, so it does not jump ahead on return.
   useEffect(() => {
-    const sub = AppState.addEventListener('change', s => { if (s !== 'active') setPlaying(false); });
+    const sub = AppState.addEventListener('change', s => { if (s !== 'active') { moved.current = true; setPlaying(false); } });
     return () => sub.remove();
   }, []);
 
   useEffect(() => {
     if (!playing || !tl) return;
-    let last = Date.now();
+    // Frame times from the clock that only moves forward: a change to the phone's time never jumps or stalls it (B12).
+    let last = monoNow();
     let raf = 0;
     const tick = () => {
-      const now = Date.now();
+      const now = monoNow();
       // At most a quarter second per frame: a stalled frame never skips the writing ahead.
       const next = Math.min(tl.duration, msRef.current + Math.min(250, Math.max(0, now - last)) * speed);
       last = now;
@@ -65,7 +73,22 @@ export default function ReplayScreen() {
     return () => cancelAnimationFrame(raf);
   }, [playing, speed, tl]);
 
-  if (!tl) return <Screen><Body>This entry has no writing history to replay.</Body></Screen>;
+  if (!tl) {
+    return (
+      <Screen>
+        {read.kind === 'unreadable' ? (
+          <>
+            <Body>The writing history of this entry could not be read just now. Nothing was changed.</Body>
+            <Button label="Try again" onPress={() => setRead(readHistory(id))} testID="retry" />
+          </>
+        ) : (
+          <Body>{read.kind === 'missing' ? 'This entry is no longer here.'
+            : read.kind === 'damaged' ? 'The writing history of this entry could not be read back. The text is safe.'
+              : 'This entry has no writing history to replay.'}</Body>
+        )}
+      </Screen>
+    );
+  }
 
   const f = step === null ? tl.frame(ms) : tl.frame(ms, step);
   const banner = tl.bannerAt(ms);
@@ -73,6 +96,7 @@ export default function ReplayScreen() {
 
   const goTo = (n: number) => {
     n = Math.max(0, Math.min(tl.length, n));
+    moved.current = true;
     setPlaying(false);
     // Land on edit n itself, before any of its deleted words have faded.
     setStep(n);
@@ -81,6 +105,7 @@ export default function ReplayScreen() {
   };
   const toggle = () => {
     if (!playing && atEnd) setMs(0);
+    moved.current = true;
     setStep(null);
     setPlaying(p => !p);
   };
@@ -91,9 +116,13 @@ export default function ReplayScreen() {
     // scrolling off while held came too late, after the drag had started). Long text scrolls above them.
     <Screen edges={['left', 'right', 'bottom']} footer={
       <View style={st.dock}>
-        <Scrubber tl={tl} ms={ms} onSeek={m => { setPlaying(false); setStep(null); setMs(m); }} onStep={d => goTo(f.n + d)} />
+        <Scrubber tl={tl} ms={ms} onSeek={m => { moved.current = true; setPlaying(false); setStep(null); setMs(m); }} onStep={d => goTo(f.n + d)} />
         <View style={st.clockRow}>
-          <Text style={st.clock} testID="replay-clock" maxFontSizeMultiplier={DOCK_MAX}>{clock(ms)} / {clock(tl.duration)}</Text>
+          {/* Long pauses are shortened in the replay, so this clock is playback time, never the real time (B14). */}
+          <View style={st.clockPair}>
+            <Muted maxFontSizeMultiplier={DOCK_MAX}>Playback</Muted>
+            <Text style={st.clock} testID="replay-clock" maxFontSizeMultiplier={DOCK_MAX}>{clock(ms)} / {clock(tl.duration)}</Text>
+          </View>
           <Muted maxFontSizeMultiplier={DOCK_MAX}>Written over {span(tl.realDuration)}{tl.sittings > 1 ? `, ${tl.sittings} sittings` : ''}</Muted>
         </View>
         <View style={st.controls}>
@@ -115,7 +144,7 @@ export default function ReplayScreen() {
       <Chips>
         {SPEEDS.map(s => <Chip key={s} label={`${s}×`} on={speed === s} onPress={() => setSpeed(s)} hint={`Plays at ${s} times speed`} />)}
       </Chips>
-      <Muted>Step {f.n} of {tl.length}. Long pauses are shortened; the clock under the text is the real time.</Muted>
+      <Muted>Step {f.n} of {tl.length}. Long pauses are shortened, so playback runs shorter than the real writing time.</Muted>
     </Screen>
   );
 }
@@ -162,7 +191,10 @@ function Ctl({ label, glyph, onPress, testID, wide }: { label: string; glyph: st
   );
 }
 
-/** The slider: drag or tap to move through the writing; ticks show long pauses and new sittings. */
+/**
+ * The slider: drag or tap to move through the writing. Ticks show long pauses, new sittings, and big pastes and cuts
+ * (every mark the replay names; QA sweep 2026-11-24, B13: pastes were left off and big cuts were never marked).
+ */
 function Scrubber({ tl, ms, onSeek, onStep }: {
   tl: Timeline; ms: number; onSeek: (ms: number) => void; onStep: (d: number) => void;
 }) {
@@ -195,8 +227,8 @@ function Scrubber({ tl, ms, onSeek, onStep }: {
       onAccessibilityAction={e => onStep(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
       testID="scrubber">
       <View style={st.rail} pointerEvents="none" />
-      {tl.marks.filter(m => m.kind !== 'block').map(m => (
-        <View key={`${m.kind}${m.i}`} pointerEvents="none"
+      {tl.marks.map(m => (
+        <View key={`${m.kind}${m.i}`} pointerEvents="none" testID={`tick-${m.kind}`}
           style={[m.kind === 'sitting' ? st.tickSitting : st.tick, { left: `${(tl.playT[m.i] / tl.duration) * 100}%` }]} />
       ))}
       <View style={[st.fill, { width: `${frac * 100}%` }]} pointerEvents="none" />
@@ -218,6 +250,7 @@ const useSt = themed(c => StyleSheet.create({
   tickSitting: { position: 'absolute', width: 3, height: 20, marginLeft: -1.5, backgroundColor: c.mark },
   knob: { position: 'absolute', width: 20, height: 20, borderRadius: 10, marginLeft: -10, backgroundColor: c.accent },
   clockRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: S.s },
+  clockPair: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
   clock: { fontFamily: F.sans, fontSize: 15, color: c.text, ...NUM },
   controls: { flexDirection: 'row', gap: S.s },
   dock: { paddingHorizontal: S.m, paddingTop: S.s, paddingBottom: S.s, gap: S.s, maxWidth: 640, width: '100%', alignSelf: 'center',

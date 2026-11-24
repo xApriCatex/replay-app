@@ -1,34 +1,41 @@
 // One finished entry: the text, the way into its replay, and what happened while writing it (only when asked).
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { Fragment, useCallback, useMemo, useState } from 'react';
+import { Fragment, useCallback, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { attempt } from '@/components/attempt';
 import { confirm } from '@/components/confirm';
 import { Body, Button, Card, Group, Muted, Screen, SwitchRow } from '@/components/ui';
-import { deleteEntry, type Entry, forgetHistory, getEntry, loadEdits } from '@/lib/journal';
-import { numbers, processMarks, span, Timeline, when } from '@/lib/replay';
+import { readHistory } from '@/lib/history';
+import { deleteEntry, forgetHistory } from '@/lib/journal';
+import { numbers, processMarks, span, when } from '@/lib/replay';
 import { F, NUM, S, themed } from '@/theme';
 
 export default function EntryScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const st = useSt();
-  const [entry, setEntry] = useState<Entry | undefined>(() => getEntry(id));
+  // A read that fails says so and offers Try again; it is never shown as an entry without history (QA sweep 2026-11-24, B07).
+  const [read, setRead] = useState(() => readHistory(id));
   const [showMarks, setShowMarks] = useState(false);
   const [details, setDetails] = useState(false);
-  useFocusEffect(useCallback(() => { setEntry(getEntry(id)); }, [id]));
+  const reload = useCallback(() => { setRead(readHistory(id)); }, [id]);
+  useFocusEffect(reload);
 
-  const tl = useMemo(() => {
-    if (!entry?.history || !entry.edits) return null;
-    try { return new Timeline(entry.base, loadEdits(id), entry.text); } catch { return 'damaged' as const; }
-  }, [entry, id]);
-
-  if (!entry) return <Screen><Body>This entry is no longer here.</Body></Screen>;
-  const good = tl && tl !== 'damaged' ? tl : null;
+  const unreadable = read.kind === 'unreadable';
+  const retry = (
+    <Card>
+      <Body>This entry could not be read just now. Nothing was changed.</Body>
+      <Button label="Try again" onPress={reload} testID="retry" />
+    </Card>
+  );
+  if (read.kind === 'missing') return <Screen><Body>This entry is no longer here.</Body></Screen>;
+  if (!read.entry) return <Screen>{retry}</Screen>;
+  const entry = read.entry;
+  const good = read.kind === 'ok' ? read.tl : null;
 
   const forget = async () => {
     if (await confirm('Forget how this was written?', 'The pauses and deleted words are removed from this phone for good. The text stays.', 'Forget')) {
-      if (attempt(() => forgetHistory(id))) setEntry(getEntry(id));
+      if (attempt(() => forgetHistory(id))) reload();
     }
   };
   const remove = async () => {
@@ -65,11 +72,12 @@ export default function EntryScreen() {
           ) : null}
         </>
       ) : null}
-      {tl === 'damaged' ? <Muted>The writing history of this entry could not be read back. The text is safe.</Muted> : null}
+      {unreadable ? retry : null}
+      {read.kind === 'damaged' ? <Muted>The writing history of this entry could not be read back. The text is safe.</Muted> : null}
       <Button label="Continue writing" kind="quiet" onPress={() => router.push(`/write/${id}`)} testID="continue" />
       {entry.history ? <Button label="Forget how this was written" kind="quiet" onPress={forget} testID="forget" /> : null}
       <Button label="Delete entry" kind="danger" onPress={remove} testID="delete" />
-      {!entry.history ? <Muted>No writing history is kept for this entry.</Muted> : null}
+      {!entry.history && !unreadable ? <Muted>No writing history is kept for this entry.</Muted> : null}
     </Screen>
   );
 }

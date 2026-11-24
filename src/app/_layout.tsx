@@ -1,13 +1,42 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, type ErrorBoundaryProps, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useState } from 'react';
 
+import { Body, Button, Muted, Screen, Title } from '@/components/ui';
 import { openJournal } from '@/lib/open';
 import { F, useC } from '@/theme';
 
-openJournal();
+/** Opens the journal; true when it is open, otherwise what went wrong. */
+function tryOpen(): true | unknown {
+  try { openJournal(); return true; } catch (e) { return e; }
+}
+
+/**
+ * Shown when the journal cannot be opened, or a screen fails: nothing has been changed and Try again starts over. The
+ * app used to open half-started, and the next write could replace the journal with an empty one (QA sweep 2026-11-24, B03).
+ */
+function Trouble({ title, error, retry }: { title: string; error: unknown; retry: () => void }) {
+  return (
+    <Screen edges={['top', 'left', 'right', 'bottom']}>
+      <Title>Replay</Title>
+      <Body>{title} Nothing in it has been changed.</Body>
+      <Body>This can happen when the phone is short of space or still locked. Try again in a moment; your entries stay as they were.</Body>
+      <Button label="Try again" onPress={retry} big testID="retry" />
+      <Muted>{error instanceof Error ? error.message : String(error)}</Muted>
+    </Screen>
+  );
+}
+
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  return <Trouble title="Something went wrong on this screen." error={error} retry={() => { void retry(); }} />;
+}
 
 export default function RootLayout() {
   const c = useC();
+  const [open, setOpen] = useState(tryOpen);
+  if (open !== true) {
+    return <Trouble title="Replay could not open your journal." error={open} retry={() => setOpen(tryOpen())} />;
+  }
   const base = c.scheme === 'dark' ? DarkTheme : DefaultTheme;
   const theme = { ...base, colors: { ...base.colors, background: c.bg, card: c.bg, text: c.text, border: c.line, primary: c.accent } };
   const pushed = { headerShown: true, headerStyle: { backgroundColor: c.bg }, headerTintColor: c.text, headerShadowVisible: false,

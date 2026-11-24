@@ -1,27 +1,36 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
 
 import { attempt } from '@/components/attempt';
 import { confirm, notify } from '@/components/confirm';
 import { Body, Chip, Chips, Group, H2, Muted, Row, Screen, SwitchRow } from '@/components/ui';
-import { deleteEntry, forgetHistory, getSetting, type HistoryMode, historyMode, listEntries, setSetting } from '@/lib/journal';
+import { deleteEverything, forgetAllHistory, type HistoryMode, listEntries, setSetting } from '@/lib/journal';
+import { useHistoryMode, useSetting } from '@/lib/useSetting';
 
 export default function Settings() {
-  const [mode, setMode] = useState<HistoryMode | undefined>(historyMode());
-  const [haptics, setHaptics] = useState(getSetting('haptics') !== '0');
-  const pick = (m: HistoryMode) => { if (attempt(() => setSetting('historyMode', m))) setMode(m); };
+  // Both shown straight from the journal, so they always match what is saved (QA sweep 2026-11-24, B01).
+  const mode = useHistoryMode();
+  const haptics = useSetting('haptics') !== '0';
+  const pick = (m: HistoryMode) => { attempt(() => setSetting('historyMode', m)); };
+  const count = (keep: (e: { history: number }) => boolean) => {
+    let n = -1;
+    attempt(() => { n = listEntries().filter(keep).length; }, "Couldn't read the journal");
+    return n;
+  };
 
+  // Each is one change to the whole journal: it is done for every entry or, if it fails, for none (B05).
   const forgetAll = async () => {
-    const kept = listEntries().filter(e => e.history);
-    if (!kept.length) { notify('Nothing to forget', 'No entry keeps writing history.'); return; }
-    if (await confirm('Forget all writing history?', `How ${kept.length} entries were written is removed from this phone for good. The text of every entry stays.`, 'Forget all')) {
-      if (attempt(() => kept.forEach(e => forgetHistory(e.id)))) notify('Forgotten', 'Only the text of your entries is kept now.');
+    const n = count(e => !!e.history);
+    if (n < 0) return;
+    if (!n) { notify('Nothing to forget', 'No entry keeps writing history.'); return; }
+    if (await confirm('Forget all writing history?', `How ${n} ${n === 1 ? 'entry was' : 'entries were'} written is removed from this phone for good. The text of every entry stays.`, 'Forget all')) {
+      if (attempt(forgetAllHistory)) notify('Forgotten', 'Only the text of your entries is kept now.');
     }
   };
   const deleteAll = async () => {
-    const all = listEntries();
-    if (await confirm('Delete everything?', `All ${all.length} entries and their history are removed from this phone for good.`, 'Delete everything')) {
-      if (attempt(() => all.forEach(e => deleteEntry(e.id)))) router.dismissAll();
+    const n = count(() => true);
+    if (n < 0) return;
+    if (await confirm('Delete everything?', `All ${n} ${n === 1 ? 'entry' : 'entries'} and their history are removed from this phone for good.`, 'Delete everything')) {
+      if (attempt(deleteEverything)) router.dismissAll();
     }
   };
 
@@ -35,7 +44,7 @@ export default function Settings() {
       </Chips>
       <Muted>You can also turn history off, or on, inside any entry while you write.</Muted>
       <Group>
-        <SwitchRow label="Tap feedback" value={haptics} onChange={v => { if (attempt(() => setSetting('haptics', v ? '1' : '0'))) setHaptics(v); }} />
+        <SwitchRow label="Tap feedback" value={haptics} onChange={v => { attempt(() => setSetting('haptics', v ? '1' : '0')); }} />
       </Group>
       <H2>Your data</H2>
       <Body>Everything is kept on this phone, locked while the phone is locked. Replay has no account and sends nothing anywhere.</Body>

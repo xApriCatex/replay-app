@@ -7,6 +7,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { monoNow } from '@/lib/edits';
 import { getSetting } from '@/lib/journal';
 import { F, S, themed, useC } from '@/theme';
 
@@ -73,12 +74,14 @@ type BtnProps = { label: string; onPress: () => void; kind?: 'primary' | 'quiet'
 export function Button({ label, onPress, kind = 'primary', big, hint, disabled, testID }: BtnProps) {
   const st = useSt();
   const c = useC();
-  const last = useRef(0);
+  const last = useRef(-Infinity);
   return (
     <Pressable
       onPress={() => {
         // One action per tap burst: a double tap on Save must not make two records.
-        const now = Date.now();
+        // Measured on the clock that only moves forward: on the wall clock, setting the phone's time back an hour made
+        // the button ignore every tap for that hour (QA sweep 2026-11-24, B12).
+        const now = monoNow();
         if (disabled || now - last.current < 450) return; // a double tap is under ~350 ms
         last.current = now;
         tap(); onPress();

@@ -1,7 +1,7 @@
 // The replay of one entry: when each edit is shown, what the text looks like at any moment, which deleted words are
 // still fading out, and the quiet marks (long pauses, a new sitting, a block added at once). Pure code, no screens,
 // so every rule here is tested on its own.
-import { apply, type Edit } from './edits';
+import { apply, type Edit, graphemes } from './edits';
 
 /** A real gap longer than this is shortened in the replay. */
 export const PAUSE_LONG = 3000;
@@ -15,7 +15,7 @@ export const SITTING_GAP = 30 * 60_000;
 export const SITTING_SHOWN = 2500;
 /** How long deleted text stays visible, fading, after it was taken out (replay time). */
 export const GHOST_MS = 1400;
-/** A block of at least this many characters added in one change (a paste or dictation) is marked. */
+/** A block of at least this many characters added (a paste or dictation) or cut in one change is marked. */
 export const BLOCK = 20;
 /** Gaps longer than this do not count as active writing time. */
 export const IDLE = 60_000;
@@ -24,7 +24,8 @@ export const KEYFRAME = 200;
 /** A small lead-in before the first edit. */
 export const LEAD_IN = 600;
 
-export type MarkKind = 'pause' | 'sitting' | 'block';
+/** pause and sitting are named on screen as they play; block (a paste) and cut (a big deletion) are ticks on the slider. */
+export type MarkKind = 'pause' | 'sitting' | 'block' | 'cut';
 export type Mark = { i: number; kind: MarkKind; real: number; at: number };
 export type Ghost = { at: number; text: string; age: number };
 export type Frame = { n: number; text: string; ghosts: Ghost[]; caret: number };
@@ -61,7 +62,10 @@ export class Timeline {
         }
       }
       playT.push(play);
-      if (e.ins.length >= BLOCK) this.marks.push({ i, kind: 'block', real: e.ins.length, at: e.at });
+      const added = graphemes(e.ins);
+      const cut = graphemes(e.rm);
+      if (added >= BLOCK) this.marks.push({ i, kind: 'block', real: added, at: e.at });
+      if (cut >= BLOCK) this.marks.push({ i, kind: 'cut', real: cut, at: e.at });
       text = apply(text, e); // throws on a damaged history
     });
     if (expectedFinal !== undefined && text !== expectedFinal) throw new Error('history does not rebuild the saved text');
@@ -144,11 +148,14 @@ export class Timeline {
   /** The mark due on screen at replay time ms (a pause or a new sitting being shown), if any. */
   bannerAt(ms: number): Mark | undefined {
     const n = this.indexAt(ms);
-    const m = this.marks.find(k => k.i === n && k.kind !== 'block');
+    const m = this.marks.find(k => k.i === n && named(k));
     if (!m) return undefined;
     return ms >= this.timeOf(n) ? m : undefined;
   }
 }
+
+/** The marks that are named on screen as the replay reaches them (a long pause, a new sitting). */
+const named = (m: Mark) => m.kind === 'pause' || m.kind === 'sitting';
 
 /** The finished text split into pieces for drawing: plain text and the fading deleted pieces between. */
 export function pieces(text: string, ghosts: Ghost[]): { s: string; ghost?: number }[] {
@@ -185,8 +192,8 @@ export function processMarks(tl: Timeline): ProcessMark[] {
     }
     const gap = i > 0 ? e.t - tl.edits[i - 1].t : 0;
     if (gap >= PAUSE_MARK) marks.push({ pos: e.at, kind: 'pause', amount: gap });
-    const choice = e.rm && (!e.ins || /\s/.test(e.rm.trim()));
-    if (choice) marks.push({ pos: e.at, kind: 'rewrite', amount: e.rm.length });
+    const out = takenOut(e);
+    if (out) marks.push({ pos: e.at, kind: 'rewrite', amount: out });
   });
   const merged = new Map<string, ProcessMark>();
   for (const m of marks) {
@@ -200,14 +207,25 @@ export function processMarks(tl: Timeline): ProcessMark[] {
     .sort((a, b) => a.pos - b.pos || (a.kind < b.kind ? -1 : 1));
 }
 
-const words = (s: string) => (s.match(/[\p{L}\p{N}'’-]+/gu) ?? []).length;
+/**
+ * How many visible characters an edit took out by the writer's choice: any deletion, and any replacement of more than
+ * one word. A single change that swaps one word for another is usually autocorrect, so it counts 0. The one rule for
+ * both Details and the marks on the text, so they never disagree about the same edit (QA sweep 2026-11-24, B10).
+ */
+export function takenOut(e: Edit): number {
+  const choice = !!e.rm && (!e.ins || /\s/.test(e.rm.trim()));
+  return choice ? graphemes(e.rm) : 0;
+}
+
+/** Words: runs of letters or digits, joined by an apostrophe or hyphen ("don't", "well-known"); "---" is not one (B16). */
+const words = (s: string) => (s.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) ?? []).length;
 
 export type Numbers = { kept: number; takenOut: number; activeMs: number; elapsedMs: number; sittings: number };
 /** The honest numbers for Details: words kept, characters taken out along the way, writing time and sittings. */
 export function numbers(tl: Timeline): Numbers {
-  let takenOut = 0;
-  for (const e of tl.edits) if (e.rm && !e.ins) takenOut += e.rm.length;
-  return { kept: words(tl.final), takenOut, activeMs: tl.activeMs, elapsedMs: tl.realDuration, sittings: tl.sittings };
+  let out = 0;
+  for (const e of tl.edits) out += takenOut(e);
+  return { kept: words(tl.final), takenOut: out, activeMs: tl.activeMs, elapsedMs: tl.realDuration, sittings: tl.sittings };
 }
 
 /** "4 min", "12 s", "2 h 5 min", "3 days". */
@@ -239,9 +257,24 @@ const quote = (s: string) => {
 /** A plain description of edit i for VoiceOver, with the pause before it when there was one. */
 export function describe(tl: Timeline, i: number): string {
   const e = tl.edits[i];
-  const m = tl.marks.find(k => k.i === i && k.kind !== 'block');
+  const m = tl.marks.find(k => k.i === i && named(k));
   const pre = m ? (m.kind === 'sitting' ? `Later, after ${span(m.real)}: ` : `After a pause of ${span(m.real)}: `) : '';
   if (e.rm && e.ins) return `${pre}replaced ${quote(e.rm)} with ${quote(e.ins)}`;
   if (e.rm) return `${pre}deleted ${quote(e.rm)}`;
-  return `${pre}${e.ins.length >= BLOCK ? 'added at once' : 'typed'} ${quote(e.ins)}`;
+  return `${pre}${graphemes(e.ins) >= BLOCK ? 'added at once' : 'typed'} ${quote(e.ins)}`;
+}
+
+/** An accessibility preference as read from the phone; undefined when it could not be read. */
+export type Pref = boolean | undefined;
+/**
+ * How the replay opens, from Reduce Motion and VoiceOver. VoiceOver on: open on the finished text, to be stepped
+ * through. It plays by itself only when both are known to be off: a preference that could not be read is treated as
+ * on, never as off (QA sweep 2026-11-24, B09).
+ */
+export function opening(reduceMotion: Pref, screenReader: Pref): { still: boolean; finished: boolean; autoplay: boolean } {
+  return {
+    still: reduceMotion !== false,
+    finished: screenReader === true,
+    autoplay: reduceMotion === false && screenReader === false,
+  };
 }

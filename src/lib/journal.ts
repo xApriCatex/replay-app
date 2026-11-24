@@ -31,8 +31,12 @@ export type Entry = {
 
 let db: Db | undefined;
 
+/**
+ * Opens the journal on this file. If the file cannot be read (damaged, locked, unreadable), this throws and the journal
+ * stays closed: nothing is written to the file and no screen reads a half-open journal (QA sweep 2026-11-24, B03).
+ */
 export function openDb(d: Db) {
-  db = d;
+  db = undefined;
   d.execSync(`
     PRAGMA journal_mode = DELETE;
     PRAGMA secure_delete = ON;
@@ -44,6 +48,8 @@ export function openDb(d: Db) {
       PRIMARY KEY (entry, seq));
     CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
   `);
+  db = d;
+  changed();
 }
 
 function D(): Db {
@@ -51,11 +57,36 @@ function D(): Db {
   return db;
 }
 
+// The phone's SQLite binding (expo-sqlite iOS, SQLiteBindValue/SQLiteColumnValue) passes text as a zero-terminated
+// string both ways, so everything after an invisible NUL character was silently lost (QA sweep 2026-11-24, B02). Every
+// piece of the writer's text is stored with NUL, and the escape character itself, escaped, so it comes back whole.
+const ESC = '\uE000';
+/** The writer's text as it is stored: no NUL character in it. */
+export function enc(s: string): string {
+  return s.includes('\0') || s.includes(ESC) ? s.replace(/\uE000/g, '\uE000\uE001').replace(/\0/g, '\uE000\uE002') : s;
+}
+/** The stored text back as the writer wrote it. */
+export function dec(s: string): string {
+  return s.includes(ESC) ? s.replace(/\uE000([\uE001\uE002])/g, (_, c: string) => (c === '\uE001' ? ESC : '\0')) : s;
+}
+
+// Screens that show a setting listen for changes, so no screen keeps an old copy of it (QA sweep 2026-11-24, B01).
+const listeners = new Set<() => void>();
+/** Calls fn after any setting changes (or a journal is opened); returns the call that stops listening. */
+export function onSettingsChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+function changed() {
+  for (const fn of [...listeners]) fn();
+}
+
 export function getSetting(k: string): string | undefined {
   return D().getFirstSync<{ v: string }>('SELECT v FROM settings WHERE k = ?', [k])?.v;
 }
 export function setSetting(k: string, v: string) {
   D().runSync('INSERT INTO settings (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', [k, v]);
+  changed();
 }
 export function historyMode(): HistoryMode | undefined {
   const v = getSetting('historyMode');
@@ -65,15 +96,28 @@ export function historyMode(): HistoryMode | undefined {
 export type Summary = Pick<Entry, 'id' | 'created' | 'updated' | 'history' | 'edits'> & { first: string };
 export function listEntries(): Summary[] {
   return D().getAllSync<Summary>(
-    `SELECT id, created, updated, history, edits, substr(text, 1, 200) AS first FROM entries ORDER BY created DESC`);
+    `SELECT id, created, updated, history, edits, substr(text, 1, 200) AS first FROM entries ORDER BY created DESC`)
+    // a cut through an escaped character leaves half of it at the end
+    .map(e => ({ ...e, first: dec(e.first).replace(/\uE000$/, '') }));
 }
 
 export function getEntry(id: string): Entry | undefined {
-  return D().getFirstSync<Entry>('SELECT * FROM entries WHERE id = ?', [id]) ?? undefined;
+  const e = D().getFirstSync<Entry>('SELECT * FROM entries WHERE id = ?', [id]);
+  return e ? { ...e, text: dec(e.text), base: dec(e.base) } : undefined;
+}
+
+/**
+ * True for an entry with nothing in it: no text and no writing history. Only such an entry is dropped when its editor
+ * closes, and only such an entry opens straight in the editor; every other one opens on its own page, even when its
+ * text was all erased, so its replay stays reachable (QA sweep 2026-11-24, B06).
+ */
+export function isBlank(e: Pick<Entry, 'text' | 'edits'>): boolean {
+  return !e.text && !e.edits;
 }
 
 export function loadEdits(id: string): Edit[] {
-  return D().getAllSync<Edit>('SELECT t, at, rm, ins FROM edits WHERE entry = ? ORDER BY seq', [id]);
+  return D().getAllSync<Edit>('SELECT t, at, rm, ins FROM edits WHERE entry = ? ORDER BY seq', [id])
+    .map(e => ({ ...e, rm: dec(e.rm), ins: dec(e.ins) }));
 }
 
 let counter = 0;
@@ -91,10 +135,10 @@ export function recordEdit(id: string, e: Edit, text: string) {
     const row = d.getFirstSync<{ edits: number; history: number }>('SELECT edits, history FROM entries WHERE id = ?', [id]);
     if (!row) throw new Error('entry not found');
     if (row.history) {
-      d.runSync('INSERT INTO edits (entry, seq, t, at, rm, ins) VALUES (?, ?, ?, ?, ?, ?)', [id, row.edits, e.t, e.at, e.rm, e.ins]);
-      d.runSync('UPDATE entries SET text = ?, updated = ?, edits = edits + 1, lastT = ? WHERE id = ?', [text, Math.round(e.t), e.t, id]);
+      d.runSync('INSERT INTO edits (entry, seq, t, at, rm, ins) VALUES (?, ?, ?, ?, ?, ?)', [id, row.edits, e.t, e.at, enc(e.rm), enc(e.ins)]);
+      d.runSync('UPDATE entries SET text = ?, updated = ?, edits = edits + 1, lastT = ? WHERE id = ?', [enc(text), Math.round(e.t), e.t, id]);
     } else {
-      d.runSync('UPDATE entries SET text = ?, updated = ? WHERE id = ?', [text, Math.round(e.t), id]);
+      d.runSync('UPDATE entries SET text = ?, updated = ? WHERE id = ?', [enc(text), Math.round(e.t), id]);
     }
   });
 }
@@ -123,6 +167,29 @@ export function deleteEntry(id: string) {
   scrub();
 }
 
+// The whole-journal actions are one transaction each: they finish for every entry or change nothing, so a failure
+// part-way can never leave some entries forgotten or deleted and others not (QA sweep 2026-11-24, B05).
+
+/** Forget all writing history: every entry keeps its text and nothing else. */
+export function forgetAllHistory() {
+  const d = D();
+  d.withTransactionSync(() => {
+    d.runSync('DELETE FROM edits');
+    d.runSync("UPDATE entries SET history = 0, base = '', edits = 0, lastT = 0 WHERE history <> 0 OR edits <> 0 OR base <> ''");
+  });
+  scrub();
+}
+
+/** Delete everything: every entry and its history. */
+export function deleteEverything() {
+  const d = D();
+  d.withTransactionSync(() => {
+    d.runSync('DELETE FROM edits');
+    d.runSync('DELETE FROM entries');
+  });
+  scrub();
+}
+
 /** Belt and braces: if the file was ever left in write-ahead mode (an older build), empty that log too. */
 function scrub() {
   D().execSync('PRAGMA wal_checkpoint(TRUNCATE);');
@@ -131,5 +198,5 @@ function scrub() {
 /** Removes an entry that was opened and never written in. */
 export function dropIfEmpty(id: string) {
   const e = getEntry(id);
-  if (e && !e.text && !e.edits) deleteEntry(id);
+  if (e && isBlank(e)) deleteEntry(id);
 }

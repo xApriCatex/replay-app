@@ -9,8 +9,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { attempt } from '@/components/attempt';
 import { confirm, notify } from '@/components/confirm';
 import { Body } from '@/components/ui';
-import { Recorder } from '@/lib/edits';
-import { dropIfEmpty, forgetHistory, getEntry, recordEdit, startHistory } from '@/lib/journal';
+import { type Edit, Recorder } from '@/lib/edits';
+import { dropIfEmpty, forgetHistory, getEntry, isBlank, recordEdit, startHistory } from '@/lib/journal';
 import { type Sel, Writer } from '@/lib/writer';
 import { F, S, themed, useC } from '@/theme';
 
@@ -22,7 +22,8 @@ export default function Write() {
   // One recorder for the life of the screen; it carries on after the entry's last stored edit.
   const [writer] = useState(() => {
     const at = entry?.text.length ?? 0;
-    return new Writer(new Recorder(entry?.text ?? '', entry?.lastT ?? -Infinity), (e, text) => recordEdit(id, e, text),
+    const save = (e: Edit, text: string) => recordEdit(id, e, text); // save-checked: the Writer keeps a failed save, retries it and report() says so
+    return new Writer(new Recorder(entry?.text ?? '', entry?.lastT ?? -Infinity), save,
       { start: at, end: at });
   });
   const [history, setHistory] = useState(!!entry?.history);
@@ -63,7 +64,8 @@ export default function Write() {
   useEffect(() => () => {
     clearTimeout(timer.current);
     writer.flush();
-    dropIfEmpty(id);
+    // Nothing to tell anyone if this fails while the screen is going: the entry is only an empty one left behind.
+    try { dropIfEmpty(id); } catch { /* save-checked: tidy-up on leaving */ }
   }, [id, writer]);
 
   if (!entry) {
@@ -92,7 +94,12 @@ export default function Write() {
     if (!commit() && !(await confirm('Your last changes are not saved',
       'Replay could not write them to the phone. If you leave now they are lost.', 'Leave without saving'))) return;
     release();
-    if (empty) router.back(); else router.replace(`/entry/${id}`);
+    // Only an entry with nothing in it goes back to the journal; one whose text was erased still has its history and
+    // opens on its own page (QA sweep 2026-11-24, B06). dismissTo goes back to that page when it is already open
+    // underneath, so Continue then Done never stacks a second copy of it (B15).
+    let blank = empty;
+    try { const e = getEntry(id); blank = !e || isBlank(e); } catch { /* the journal could not be read: go by the screen */ }
+    if (blank) router.dismissTo('/'); else router.dismissTo(`/entry/${id}`);
   };
 
   return (

@@ -139,3 +139,42 @@ test('settings', () => {
   setSetting('historyMode', 'bogus');
   expect(historyMode()).toBeUndefined();
 });
+
+// QA sweep 2026-11-24, B02: the phone's SQLite binding passes text to SQLite as a zero-terminated string and reads it
+// back the same way, so everything after an invisible NUL character was lost. This stand-in does what the phone does.
+function cStrings(d: Db): Db {
+  const cut = (v: unknown) => (typeof v === 'string' && v.includes('\0') ? v.slice(0, v.indexOf('\0')) : v);
+  const ps = (x?: (string | number | null)[]) => x?.map(cut) as (string | number | null)[] | undefined;
+  const row = <T,>(r: T): T => (r && typeof r === 'object' ? Object.fromEntries(Object.entries(r).map(([k, v]) => [k, cut(v)])) as T : r);
+  return {
+    execSync: s => d.execSync(s),
+    runSync: (s, x) => d.runSync(s, ps(x)),
+    getAllSync: <T,>(s: string, x?: (string | number | null)[]) => d.getAllSync<T>(s, ps(x)).map(row),
+    getFirstSync: <T,>(s: string, x?: (string | number | null)[]) => row(d.getFirstSync<T>(s, ps(x))),
+    withTransactionSync: fn => d.withTransactionSync(fn),
+  };
+}
+
+test('B02: text with an invisible NUL character is kept whole, in the text and in its history', () => {
+  const f = join(dir, `nul${n++}.db`);
+  openDb(cStrings(nodeDb(f)));
+  const id = createEntry(true);
+  const r = new Recorder('');
+  const s = 'before\u0000after';
+  const e = r.change(s)!;
+  recordEdit(id, e, s);
+  startHistory(id);
+  openDb(cStrings(nodeDb(f)));
+  expect(getEntry(id)!.text).toBe(s);
+  expect(loadEdits(id)[0].ins).toBe(s);
+  expect(new Timeline('', loadEdits(id), getEntry(id)!.text).final).toBe(s);
+  expect(listEntries()[0].first).toBe(s);
+});
+
+test('B03: a journal file that cannot be opened leaves the journal closed, not half open', () => {
+  const f = join(dir, `bad${n++}.db`);
+  require('fs').writeFileSync(f, 'this is not a database, and it must be left as it is');
+  expect(() => openDb(nodeDb(f))).toThrow();
+  expect(() => getEntry('x')).toThrow('journal not open');
+  expect(readFileSync(f, 'utf8')).toBe('this is not a database, and it must be left as it is');
+});

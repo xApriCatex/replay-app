@@ -1,13 +1,14 @@
 // The consent screen (App Review 2.5.14): nothing about how you write is kept until you choose here.
 import { router } from 'expo-router';
 
+import { attempt } from '@/components/attempt';
 import { Body, Button, Card, H2, Muted, Screen, Title } from '@/components/ui';
 import { type HistoryMode, setSetting } from '@/lib/journal';
 
 export default function Welcome() {
   const pick = (m: HistoryMode) => {
-    setSetting('historyMode', m);
-    router.replace('/');
+    // A choice that could not be saved says so and stays here (QA sweep 2026-11-24, B04).
+    if (attempt(() => setSetting('historyMode', m))) router.replace('/');
   };
   return (
     <Screen edges={['top', 'left', 'right', 'bottom']}>

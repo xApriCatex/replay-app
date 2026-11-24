@@ -3,21 +3,34 @@ import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { attempt } from '@/components/attempt';
 import { Body, Button, Card, Muted, Screen, Title } from '@/components/ui';
-import { createEntry, historyMode, listEntries, type Summary } from '@/lib/journal';
+import { createEntry, historyMode, isBlank, listEntries, type Summary } from '@/lib/journal';
 import { when } from '@/lib/replay';
+import { useHistoryMode } from '@/lib/useSetting';
 import { F, S, themed } from '@/theme';
 
 export default function Journal() {
   const st = useSt();
   const [entries, setEntries] = useState<Summary[]>([]);
   const [asking, setAsking] = useState(false);
-  const mode = historyMode();
+  const mode = useHistoryMode();
   useFocusEffect(useCallback(() => { setEntries(listEntries()); setAsking(false); }, []));
   if (!mode) return <Redirect href="/welcome" />;
 
-  const start = (history: boolean) => router.push(`/write/${createEntry(history)}`);
-  const onNew = () => (mode === 'ask' ? setAsking(true) : start(mode === 'always'));
+  // Saving the new entry can fail (journal locked or full): say so and stay here, never crash (QA sweep 2026-11-24, B04).
+  const start = (history: boolean) => {
+    let id = '';
+    if (attempt(() => { id = createEntry(history); })) router.push(`/write/${id}`);
+  };
+  // The choice is read from the journal at the tap, never from a copy taken earlier (B01).
+  const onNew = () => {
+    let now: ReturnType<typeof historyMode>;
+    if (!attempt(() => { now = historyMode(); }, "Couldn't read the journal")) return;
+    if (!now) router.replace('/welcome');
+    else if (now === 'ask') setAsking(true);
+    else start(now === 'always');
+  };
 
   return (
     <Screen>
@@ -43,7 +56,7 @@ export default function Journal() {
         return (
           <Pressable key={e.id} testID={`entry-${e.id}`} accessibilityRole="button"
             accessibilityLabel={`${when(e.created)}. ${first}.${e.history ? ' Writing history kept.' : ''}`}
-            onPress={() => router.push(e.first ? `/entry/${e.id}` : `/write/${e.id}`)}
+            onPress={() => router.push(isBlank({ text: e.first, edits: e.edits }) ? `/write/${e.id}` : `/entry/${e.id}`)}
             style={({ pressed }) => [st.row, pressed && { opacity: 0.7 }]}>
             <View style={st.rowTop}>
               <Text style={st.date}>{when(e.created)}</Text>

@@ -68,6 +68,13 @@ export function isBoundary(s: string, i: number): boolean {
   return true;
 }
 
+/** How many visible characters a piece of text is: a flag, an emoji with a skin tone or an accented letter is one. */
+export function graphemes(s: string): number {
+  let n = 0;
+  for (let i = 1; i <= s.length; i++) if (isBoundary(s, i)) n++;
+  return n;
+}
+
 function boundaryDown(s: string, i: number): number {
   while (i > 0 && !isBoundary(s, i)) i--;
   return i;
@@ -136,6 +143,12 @@ export function apply(text: string, e: Edit): string {
 export class Recorder {
   private last: string;
   private lastT = -Infinity;
+  /**
+   * Added to every time from the clock. When the clock is found behind the entry's last stored edit (it was set back
+   * between sittings), the whole sitting is moved just after that edit, so its edits keep their real spacing instead
+   * of all being squeezed onto the last stored moment (QA sweep 2026-11-24, B08).
+   */
+  private shift = 0;
   constructor(start: string, after = -Infinity, private now: () => number = steadyNow) {
     this.last = start;
     this.lastT = after; // the time of the entry's last stored edit, so a reopened entry keeps its order
@@ -143,14 +156,26 @@ export class Recorder {
   get text() { return this.last; }
   /** Call on every change with the whole new text. Returns the edit, or null when nothing changed. */
   change(next: string, caret?: number, at?: number): Edit | null {
-    let t = at ?? this.now();
-    if (t <= this.lastT) t = this.lastT + 0.001; // never two edits at the same moment, never backwards
+    let t = (at ?? this.now()) + this.shift;
+    if (t <= this.lastT) { // never two edits at the same moment, never backwards
+      this.shift += this.lastT + 0.001 - t;
+      t = this.lastT + 0.001;
+    }
     const e = diff(this.last, next, t, caret);
     if (!e) return null;
     this.last = next;
     this.lastT = t;
     return e;
   }
+}
+
+/**
+ * A clock for measuring how long between two moments (a tap burst, a frame): it only moves forward, whatever is done to
+ * the phone's date and time. Never use the wall clock (Date.now) for that: set back an hour, it stretched a 450 ms tap
+ * guard to an hour (QA sweep 2026-11-24, B12).
+ */
+export function monoNow(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
 }
 
 const wallAtStart = Date.now();

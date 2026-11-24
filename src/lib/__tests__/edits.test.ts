@@ -124,3 +124,13 @@ describe('a damaged history is caught', () => {
     expect(() => apply('abc', { t: 0, at: 9, rm: '', ins: 'x' })).toThrow();
   });
 });
+
+test('B08: a clock set back between sittings keeps the real gaps between the new edits', () => {
+  let now = 40_000;
+  const r = new Recorder('old', 100_000, () => now);
+  const a = r.change('old!')!;
+  now = 50_000; // ten real seconds later, the clock still behind the stored edit
+  const b = r.change('old!?')!;
+  expect(a.t).toBeGreaterThan(100_000);
+  expect(b.t - a.t).toBeCloseTo(10_000, 3);
+});
