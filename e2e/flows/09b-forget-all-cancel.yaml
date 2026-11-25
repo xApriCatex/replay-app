@@ -14,13 +14,13 @@ name: Forget all, cancelled
     timeout: 20000
 - tapOn: "Forget all writing history"
 - extendedWaitUntil:
-    visible: "How \\d+ entries were written is removed from this phone for good\\..*"
+    visible: "How \\d+ (entry was|entries were) written is removed from this phone for good\\..*"
     timeout: 15000
 - tapOn:
     text: "Cancel"
-    below: "How \\d+ entries were written is removed from this phone for good\\..*"
+    below: "How \\d+ (entry was|entries were) written is removed from this phone for good\\..*"
 - extendedWaitUntil:
-    notVisible: "How \\d+ entries were written is removed from this phone for good\\..*"
+    notVisible: "How \\d+ (entry was|entries were) written is removed from this phone for good\\..*"
     timeout: 10000
 - assertNotVisible: "Forgotten"
 - stopApp

@@ -22,8 +22,8 @@ export default function Write() {
   // One recorder for the life of the screen; it carries on after the entry's last stored edit.
   const [writer] = useState(() => {
     const at = entry?.text.length ?? 0;
-    const save = (e: Edit, text: string) => recordEdit(id, e, text); // save-checked: the Writer keeps a failed save, retries it and report() says so
-    return new Writer(new Recorder(entry?.text ?? '', entry?.lastT ?? -Infinity), save,
+    const save = (e: Edit, text: string, wall: number) => recordEdit(id, e, text, wall); // save-checked: the Writer keeps a failed save, retries it and report() says so
+    return new Writer(new Recorder(entry?.text ?? '', entry?.lastT ?? -Infinity, undefined, entry?.lastWall ?? 0), save,
       { start: at, end: at });
   });
   const [history, setHistory] = useState(!!entry?.history);
@@ -51,12 +51,18 @@ export default function Write() {
     return !err && !writer.unsaved;
   }, [writer]);
   const commit = useCallback(() => report(writer.flush()), [report, writer]);
+  /** The user chose to leave without the changes that could not be saved: they are dropped, never saved on the way out. */
+  const abandon = useCallback(() => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    writer.discard();
+  }, [writer]);
 
   // Back button, swipe back or Done: everything is saved first; if it cannot be, the user is asked before losing it.
   const release = usePreventRemove(dirty && !exit, ({ repeat }) => {
     if (commit()) { setExit(() => repeat); return; }
     void confirm('Your last changes are not saved', 'Replay could not write them to the phone. If you leave now they are lost.',
-      'Leave without saving').then(ok => { if (ok) setExit(() => repeat); });
+      'Leave without saving').then(ok => { if (ok) { abandon(); setExit(() => repeat); } });
   });
   useEffect(() => { exit?.(); }, [exit]);
 
@@ -91,13 +97,18 @@ export default function Write() {
   };
 
   const done = async () => {
-    if (!commit() && !(await confirm('Your last changes are not saved',
-      'Replay could not write them to the phone. If you leave now they are lost.', 'Leave without saving'))) return;
+    if (!commit()) {
+      if (!(await confirm('Your last changes are not saved',
+        'Replay could not write them to the phone. If you leave now they are lost.', 'Leave without saving'))) return;
+      abandon();
+    }
     release();
     // Only an entry with nothing in it goes back to the journal; one whose text was erased still has its history and
     // opens on its own page (QA sweep 2026-11-24, B06). dismissTo goes back to that page when it is already open
     // underneath, so Continue then Done never stacks a second copy of it (B15).
-    let blank = empty;
+    // If the journal cannot be read, the screen decides: an erased entry with history is not blank (Codex re-read
+    // 2026-11-24, 7).
+    let blank = empty && !(history && ((entry?.edits ?? 0) > 0 || writer.made > 0));
     try { const e = getEntry(id); blank = !e || isBlank(e); } catch { /* the journal could not be read: go by the screen */ }
     if (blank) router.dismissTo('/'); else router.dismissTo(`/entry/${id}`);
   };

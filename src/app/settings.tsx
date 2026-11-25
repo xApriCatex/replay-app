@@ -29,7 +29,7 @@ export default function Settings() {
   const deleteAll = async () => {
     const n = count(() => true);
     if (n < 0) return;
-    if (await confirm('Delete everything?', `All ${n} ${n === 1 ? 'entry' : 'entries'} and their history are removed from this phone for good.`, 'Delete everything')) {
+    if (await confirm('Delete everything?', `${n === 1 ? 'The 1 entry and its' : `All ${n} entries and their`} history are removed from this phone for good.`, 'Delete everything')) {
       if (attempt(deleteEverything)) router.dismissAll();
     }
   };

@@ -43,7 +43,7 @@ export default function ReplayScreen() {
       const o = opening(r, sr);
       setStill(o.still);
       if (moved.current || !tl) return;
-      if (o.finished) { setStep(tl.length); setMs(tl.duration); } else if (o.autoplay && AppState.currentState !== 'background') setPlaying(true);
+      if (o.finished) { setStep(tl.length); setMs(tl.duration); } else if (o.autoplay && AppState.currentState === 'active') setPlaying(true); // never while the app is away or half-hidden (Codex re-read 2026-11-24, 5)
     });
     return () => { live = false; };
   }, [tl]);
@@ -144,7 +144,7 @@ export default function ReplayScreen() {
       <Chips>
         {SPEEDS.map(s => <Chip key={s} label={`${s}×`} on={speed === s} onPress={() => setSpeed(s)} hint={`Plays at ${s} times speed`} />)}
       </Chips>
-      <Muted>Step {f.n} of {tl.length}. Long pauses are shortened, so playback runs shorter than the real writing time.</Muted>
+      <Muted>Step {f.n} of {tl.length}. Long pauses are shortened in playback.</Muted>
     </Screen>
   );
 }
@@ -229,7 +229,7 @@ function Scrubber({ tl, ms, onSeek, onStep }: {
       <View style={st.rail} pointerEvents="none" />
       {tl.marks.map(m => (
         <View key={`${m.kind}${m.i}`} pointerEvents="none" testID={`tick-${m.kind}`}
-          style={[m.kind === 'sitting' ? st.tickSitting : st.tick, { left: `${(tl.playT[m.i] / tl.duration) * 100}%` }]} />
+          style={[m.kind === 'sitting' ? st.tickSitting : m.kind === 'cut' ? st.tickCut : st.tick, { left: `${(tl.playT[m.i] / tl.duration) * 100}%` }]} />
       ))}
       <View style={[st.fill, { width: `${frac * 100}%` }]} pointerEvents="none" />
       <View style={[st.knob, { left: `${frac * 100}%` }]} pointerEvents="none" />
@@ -247,6 +247,8 @@ const useSt = themed(c => StyleSheet.create({
   rail: { position: 'absolute', left: 0, right: 0, height: 4, borderRadius: 2, backgroundColor: c.line },
   fill: { position: 'absolute', left: 0, height: 4, borderRadius: 2, backgroundColor: c.accent },
   tick: { position: 'absolute', width: 2, height: 12, marginLeft: -1, backgroundColor: c.mark },
+  // A cut sits below the rail, so a cut and a pasted block at the same moment are both seen (Codex re-read 2026-11-24, 12).
+  tickCut: { position: 'absolute', width: 2, height: 8, top: 31, marginLeft: -1, backgroundColor: c.mark },
   tickSitting: { position: 'absolute', width: 3, height: 20, marginLeft: -1.5, backgroundColor: c.mark },
   knob: { position: 'absolute', width: 20, height: 20, borderRadius: 10, marginLeft: -10, backgroundColor: c.accent },
   clockRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: S.s },

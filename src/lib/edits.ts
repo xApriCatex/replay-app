@@ -21,10 +21,15 @@ function codePointAt(s: string, i: number): number {
   return s.codePointAt(i) ?? 0;
 }
 
+// Every combining mark in Unicode (Hindi, Thai, Arabic vowel signs and the like), not only the Latin accents: कि is
+// one visible character, not two (Codex re-read 2026-11-24, 11).
+const MARK = /\p{M}/u;
+
 /** Code points that never start a visible character of their own: they join the one before. */
 function joinsPrevious(cp: number): boolean {
   return (
     (cp >= 0x0300 && cp <= 0x036f) || // combining accents
+    (cp > 0x7f && MARK.test(String.fromCodePoint(cp))) ||
     (cp >= 0x1ab0 && cp <= 0x1aff) ||
     (cp >= 0x1dc0 && cp <= 0x1dff) ||
     (cp >= 0x20d0 && cp <= 0x20ff) || // combining marks for symbols, keycap
@@ -70,8 +75,22 @@ export function isBoundary(s: string, i: number): boolean {
 
 /** How many visible characters a piece of text is: a flag, an emoji with a skin tone or an accented letter is one. */
 export function graphemes(s: string): number {
+  // One pass, the same rules as isBoundary, keeping a running count of flag letters: asking isBoundary at every
+  // position walked back over the whole run each time, so a paste of many flags froze the phone (Codex re-read
+  // 2026-11-24, 9).
   let n = 0;
-  for (let i = 1; i <= s.length; i++) if (isBoundary(s, i)) n++;
+  let run = 0; // regional letters in a row just before i
+  let prev = 0;
+  for (let i = 0; i < s.length;) {
+    const c = s.charCodeAt(i);
+    const paired = isHigh(c) && i + 1 < s.length && isLow(s.charCodeAt(i + 1));
+    const cp = paired ? codePointAt(s, i) : c;
+    const joins = i > 0 && (joinsPrevious(cp) || prev === 0x200d || (isRegional(cp) && isRegional(prev) && run % 2 === 1));
+    if (!joins) n++;
+    run = isRegional(cp) ? run + 1 : 0;
+    prev = cp;
+    i += paired ? 2 : 1;
+  }
   return n;
 }
 
@@ -149,11 +168,20 @@ export class Recorder {
    * of all being squeezed onto the last stored moment (QA sweep 2026-11-24, B08).
    */
   private shift = 0;
-  constructor(start: string, after = -Infinity, private now: () => number = steadyNow) {
+  /**
+   * `after` is the time of the entry's last stored edit, so a reopened entry keeps its order. `afterWall` is the phone's
+   * clock at that edit, when known: the entry's earlier move forward (after - afterWall) carries on into this sitting,
+   * so the time away between sittings is kept even when the clock was set back in an earlier one (Codex re-read
+   * 2026-11-24, 4: a second sitting after a clock change was squeezed onto the first).
+   */
+  constructor(start: string, after = -Infinity, private now: () => number = steadyNow, afterWall = 0) {
     this.last = start;
-    this.lastT = after; // the time of the entry's last stored edit, so a reopened entry keeps its order
+    this.lastT = after;
+    if (afterWall > 0 && after > afterWall) this.shift = after - afterWall;
   }
   get text() { return this.last; }
+  /** The phone's clock at an edit this recorder made (its time less the move forward). */
+  wallOf(e: Edit): number { return e.t - this.shift; }
   /** Call on every change with the whole new text. Returns the edit, or null when nothing changed. */
   change(next: string, caret?: number, at?: number): Edit | null {
     let t = (at ?? this.now()) + this.shift;

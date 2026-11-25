@@ -15,11 +15,11 @@ name: Forget all writing history
     timeout: 20000
 - tapOn: "Forget all writing history"
 - extendedWaitUntil:
-    visible: "How \\d+ entries were written is removed from this phone for good\\..*"
+    visible: "How \\d+ (entry was|entries were) written is removed from this phone for good\\..*"
     timeout: 15000
 - tapOn:
     text: "Forget all"
-    below: "How \\d+ entries were written is removed from this phone for good\\..*"
+    below: "How \\d+ (entry was|entries were) written is removed from this phone for good\\..*"
 - extendedWaitUntil:
     visible: "Forgotten"
     timeout: 15000

@@ -25,6 +25,30 @@ def u16(s):
     return s.encode('utf-16-le')
 
 
+# The app stores the writer's text escaped, so a NUL character cannot cut it short on the phone (journal.ts enc/dec):
+# the escape mark U+E000 is stored as U+E000 U+E001 and NUL as U+E000 U+E002. Everything read here is decoded the same
+# way, and words searched on disk are searched in their stored form too (Codex re-read 2026-11-24, 14).
+ESC, ESC_ESC, ESC_NUL = chr(0xE000), chr(0xE001), chr(0xE002)
+
+
+def dec(s):
+    if not isinstance(s, str) or ESC not in s:
+        return s
+    out, i = [], 0
+    while i < len(s):
+        if s[i] == ESC and i + 1 < len(s) and s[i + 1] in (ESC_ESC, ESC_NUL):
+            out.append(ESC if s[i + 1] == ESC_ESC else chr(0))
+            i += 2
+        else:
+            out.append(s[i])
+            i += 1
+    return ''.join(out)
+
+
+def enc(s):
+    return s.replace(ESC, ESC + ESC_ESC).replace(chr(0), ESC + ESC_NUL)
+
+
 def replay(base, edits, bad, id_):
     """Every text the history passes through, checked the way the app checks it (it refuses an edit that does not fit)."""
     cur = u16(base)
@@ -52,8 +76,9 @@ def replay(base, edits, bad, id_):
 
 def histories(con):
     for id_, text, base, count, history in con.execute('select id, text, base, edits, history from entries').fetchall():
-        edits = con.execute('select seq, t, at, rm, ins from edits where entry = ? order by seq', (id_,)).fetchall()
-        yield id_, text, base, count, history, edits
+        edits = [(seq, t, at, dec(rm), dec(ins)) for seq, t, at, rm, ins in
+                 con.execute('select seq, t, at, rm, ins from edits where entry = ? order by seq', (id_,)).fetchall()]
+        yield id_, dec(text), dec(base), count, history, edits
 
 
 def states(con, want):
@@ -113,7 +138,7 @@ SEED_T0 = 1_700_000_000_000
 
 
 def seed_rows(text, step):
-    return [(SEED_ID, i, SEED_T0 + i * step, i, '', ch) for i, ch in enumerate(text)]
+    return [(SEED_ID, i, SEED_T0 + i * step, i, '', enc(ch)) for i, ch in enumerate(text)]
 
 
 def seed_snapshot(con):
@@ -138,7 +163,7 @@ def seeded(db, cmd, args):
             con.execute('delete from entries where id = ?', (SEED_ID,))
             now = int(time.time() * 1000)
             con.execute('insert into entries (id, created, updated, text, history, base, edits, lastT) values (?, ?, ?, ?, 1, ?, ?, ?)',
-                        (SEED_ID, now, now, text, '', len(rows), rows[-1][2]))
+                        (SEED_ID, now, now, enc(text), '', len(rows), rows[-1][2]))
             con.executemany('insert into edits (entry, seq, t, at, rm, ins) values (?, ?, ?, ?, ?, ?)', rows)
         # Every field as stored, kept outside the app's data: unseed compares against this, not against rules worked out
         # again from what it finds (Codex re-judge 5: halved gaps and changed times passed that way).
@@ -147,7 +172,7 @@ def seeded(db, cmd, args):
         print(f'Database: seeded a replay of {len(rows)} keys, one every {step} ms')
         return 0
     if cmd == 'points':
-        ts = [r[0] for r in con.execute('select e.t from edits e join entries n on n.id = e.entry where n.text = ? order by e.seq', (text,))]
+        ts = [r[0] for r in con.execute('select e.t from edits e join entries n on n.id = e.entry where n.text = ? order by e.seq', (enc(text),))]
         if not ts:
             print('FAILED: no seeded entry to measure')
             return 1
@@ -203,7 +228,7 @@ def main():
         # A word deleted key by key is several edits: backspaces remove its letters last first, forward deletes first
         # first. Joins each unbroken run of deletions back into the stretch of text it removed.
         runs, run, start, entry = [], '', None, None
-        for e, at, rm, ins in con.execute('select entry, at, rm, ins from edits order by entry, seq'):
+        for e, at, rm, ins in ((e, a, dec(r), dec(i)) for e, a, r, i in con.execute('select entry, at, rm, ins from edits order by entry, seq')):
             pure = bool(rm) and not ins
             joined = pure and e == entry and start is not None
             if joined and at + len(u16(rm)) // 2 == start:
@@ -238,7 +263,8 @@ def main():
                 unread.append(f'{p.name} ({e.strerror})')
                 continue
             for w in args:
-                if (len(w) >= 6 or p in family) and (w.encode() in data or u16(w) in data):
+                forms = {w, enc(w)}
+                if (len(w) >= 6 or p in family) and any(f.encode() in data or u16(f) in data for f in forms):
                     bad.append(f'{w} in {p.relative_to(root) if root and p.is_relative_to(root) else p.name}')
         if unread:
             print('FAILED: could not read ' + ', '.join(unread))
@@ -257,7 +283,7 @@ def main():
         # Then writes the entries there now, for the next flow.
         con.close()
         con = sqlite3.connect(f'file:{db}?mode=ro', uri=True)
-        now = {r[0]: (str(r[1]), r[2]) for r in con.execute('select id, created, text from entries')}
+        now = {r[0]: (str(r[1]), dec(r[2])) for r in con.execute('select id, created, text from entries')}
         f = Path(args[0])
         may_go = args[2:] if args[1:2] == ['--gone'] else []
         before = {}

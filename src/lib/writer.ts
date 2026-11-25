@@ -13,9 +13,10 @@ export type Sel = { start: number; end: number };
 
 export class Writer {
   private cursor: Sel;
-  private pending: { e: Edit; text: string }[] = [];
+  private pending: { e: Edit; text: string; wall: number }[] = [];
+  private madeCount = 0;
 
-  constructor(private rec: Recorder, private save: (e: Edit, text: string) => void, sel?: Sel,
+  constructor(private rec: Recorder, private save: (e: Edit, text: string, wall: number) => void, sel?: Sel,
     private clock: () => number = steadyNow) {
     const at = rec.text.length;
     this.cursor = sel ?? { start: at, end: at };
@@ -34,7 +35,7 @@ export class Writer {
     const prev = this.rec.text;
     const caret = sel ? sel.end : this.cursor.end + next.length - prev.length; // a key pressed at the cursor
     const e = this.rec.change(next, caret, this.clock());
-    if (e) this.pending.push({ e, text: next });
+    if (e) { this.pending.push({ e, text: next, wall: this.rec.wallOf(e) }); this.madeCount++; }
     this.cursor = sel ?? { start: caret, end: caret };
     return this.flush();
   }
@@ -44,13 +45,26 @@ export class Writer {
     while (this.pending.length) {
       const p = this.pending[0];
       try {
-        this.save(p.e, p.text);
+        this.save(p.e, p.text, p.wall);
       } catch (err) {
         return err;
       }
       this.pending.shift();
     }
     return null;
+  }
+
+  /**
+   * Drops the changes that could not be saved, when the user chose to leave without them: nothing saves them later
+   * (Codex re-read 2026-11-24, 2: "Leave without saving" still saved them as the screen closed).
+   */
+  discard() {
+    this.pending = [];
+  }
+
+  /** How many changes were made on screen since the editor opened (saved or not). */
+  get made() {
+    return this.madeCount;
   }
 
   /** Changes made on screen that are not in the journal yet. */

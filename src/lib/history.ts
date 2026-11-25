@@ -30,6 +30,9 @@ export function readHistory(id: string): HistoryRead {
   } catch (error) {
     return { kind: 'unreadable', entry, error };
   }
+  // Every stored edit must be there: rows missing from the history would otherwise open as a short or empty replay
+  // when what is left still happens to rebuild the text (Codex re-read 2026-11-24, 8).
+  if (edits.length !== entry.edits) return { kind: 'damaged', entry };
   try {
     return { kind: 'ok', entry, tl: new Timeline(entry.base, edits, entry.text) };
   } catch {

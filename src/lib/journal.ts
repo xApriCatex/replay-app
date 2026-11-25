@@ -27,6 +27,9 @@ export type Entry = {
   base: string;
   edits: number;
   lastT: number;
+  /** The phone's clock when the last edit was made (0 when not known: older journals). lastT - lastWall is how far the
+   * entry's times were moved forward after the clock was set back (see Recorder). */
+  lastWall: number;
 };
 
 let db: Db | undefined;
@@ -37,17 +40,36 @@ let db: Db | undefined;
  */
 export function openDb(d: Db) {
   db = undefined;
-  d.execSync(`
-    PRAGMA journal_mode = DELETE;
-    PRAGMA secure_delete = ON;
-    CREATE TABLE IF NOT EXISTS entries (
-      id TEXT PRIMARY KEY, created INTEGER NOT NULL, updated INTEGER NOT NULL, text TEXT NOT NULL,
-      history INTEGER NOT NULL, base TEXT NOT NULL DEFAULT '', edits INTEGER NOT NULL DEFAULT 0, lastT REAL NOT NULL DEFAULT 0);
-    CREATE TABLE IF NOT EXISTS edits (
-      entry TEXT NOT NULL, seq INTEGER NOT NULL, t REAL NOT NULL, at INTEGER NOT NULL, rm TEXT NOT NULL, ins TEXT NOT NULL,
-      PRIMARY KEY (entry, seq));
-    CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
-  `);
+  d.execSync('PRAGMA journal_mode = DELETE; PRAGMA secure_delete = ON;');
+  // Creating the tables and bringing an older journal up to date is one transaction: if any step fails, the file is
+  // left exactly as it was (Codex re-read 2026-11-24, 6).
+  d.withTransactionSync(() => {
+    d.execSync(`
+      CREATE TABLE IF NOT EXISTS entries (
+        id TEXT PRIMARY KEY, created INTEGER NOT NULL, updated INTEGER NOT NULL, text TEXT NOT NULL,
+        history INTEGER NOT NULL, base TEXT NOT NULL DEFAULT '', edits INTEGER NOT NULL DEFAULT 0, lastT REAL NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS edits (
+        entry TEXT NOT NULL, seq INTEGER NOT NULL, t REAL NOT NULL, at INTEGER NOT NULL, rm TEXT NOT NULL, ins TEXT NOT NULL,
+        PRIMARY KEY (entry, seq));
+      CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+    `);
+    const version = d.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0;
+    if (version < 1) {
+      // Version 1 stores text escaped (see enc). Text written before it is plain: any escape mark already in it is
+      // escaped now, so it reads back exactly as written (Codex re-read 2026-11-24, 1: it was read as an escape).
+      const e = "replace(%s, char(57344), char(57344, 57345))";
+      d.execSync(`
+        UPDATE entries SET text = ${e.replace('%s', 'text')}, base = ${e.replace('%s', 'base')}
+          WHERE instr(text, char(57344)) > 0 OR instr(base, char(57344)) > 0;
+        UPDATE edits SET rm = ${e.replace('%s', 'rm')}, ins = ${e.replace('%s', 'ins')}
+          WHERE instr(rm, char(57344)) > 0 OR instr(ins, char(57344)) > 0;
+      `);
+      // The wall-clock time of the last edit, to carry real gaps across clock changes (see Recorder).
+      const cols = d.getAllSync<{ name: string }>('PRAGMA table_info(entries)').map(c => c.name);
+      if (!cols.includes('lastWall')) d.execSync('ALTER TABLE entries ADD COLUMN lastWall REAL NOT NULL DEFAULT 0;');
+      d.execSync('PRAGMA user_version = 1;');
+    }
+  });
   db = d;
   changed();
 }
@@ -97,8 +119,9 @@ export type Summary = Pick<Entry, 'id' | 'created' | 'updated' | 'history' | 'ed
 export function listEntries(): Summary[] {
   return D().getAllSync<Summary>(
     `SELECT id, created, updated, history, edits, substr(text, 1, 200) AS first FROM entries ORDER BY created DESC`)
-    // a cut through an escaped character leaves half of it at the end
-    .map(e => ({ ...e, first: dec(e.first).replace(/\uE000$/, '') }));
+    // A cut through an escaped character leaves its first half at the end of the stored form; that half is dropped
+    // before decoding, so a real escape-mark character the writer typed is kept (Codex re-read 2026-11-24, 10).
+    .map(e => ({ ...e, first: dec(e.first.replace(/\uE000$/, '')) }));
 }
 
 export function getEntry(id: string): Entry | undefined {
@@ -123,22 +146,26 @@ export function loadEdits(id: string): Edit[] {
 let counter = 0;
 export function createEntry(history: boolean, now = Date.now()): string {
   const id = `${now.toString(36)}-${(counter++).toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
-  D().runSync('INSERT INTO entries (id, created, updated, text, history, base, edits, lastT) VALUES (?, ?, ?, ?, ?, ?, 0, 0)',
+  D().runSync('INSERT INTO entries (id, created, updated, text, history, base, edits, lastT, lastWall) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0)',
     [id, now, now, '', history ? 1 : 0, '']);
   return id;
 }
 
-/** Stores one edit and the entry's new text together. */
-export function recordEdit(id: string, e: Edit, text: string) {
+/**
+ * Stores one edit and the entry's new text together. `wall` is the phone's clock at the edit (the edit's own time may
+ * have been moved forward after the clock was set back); it is what "last changed" shows.
+ */
+export function recordEdit(id: string, e: Edit, text: string, wall = e.t) {
   const d = D();
   d.withTransactionSync(() => {
     const row = d.getFirstSync<{ edits: number; history: number }>('SELECT edits, history FROM entries WHERE id = ?', [id]);
     if (!row) throw new Error('entry not found');
     if (row.history) {
       d.runSync('INSERT INTO edits (entry, seq, t, at, rm, ins) VALUES (?, ?, ?, ?, ?, ?)', [id, row.edits, e.t, e.at, enc(e.rm), enc(e.ins)]);
-      d.runSync('UPDATE entries SET text = ?, updated = ?, edits = edits + 1, lastT = ? WHERE id = ?', [enc(text), Math.round(e.t), e.t, id]);
+      d.runSync('UPDATE entries SET text = ?, updated = ?, edits = edits + 1, lastT = ?, lastWall = ? WHERE id = ?',
+        [enc(text), Math.round(wall), e.t, wall, id]);
     } else {
-      d.runSync('UPDATE entries SET text = ?, updated = ? WHERE id = ?', [enc(text), Math.round(e.t), id]);
+      d.runSync('UPDATE entries SET text = ?, updated = ? WHERE id = ?', [enc(text), Math.round(wall), id]);
     }
   });
 }
@@ -148,7 +175,7 @@ export function forgetHistory(id: string) {
   const d = D();
   d.withTransactionSync(() => {
     d.runSync('DELETE FROM edits WHERE entry = ?', [id]);
-    d.runSync("UPDATE entries SET history = 0, base = '', edits = 0, lastT = 0 WHERE id = ?", [id]);
+    d.runSync("UPDATE entries SET history = 0, base = '', edits = 0, lastT = 0, lastWall = 0 WHERE id = ?", [id]);
   });
   scrub();
 }
@@ -175,7 +202,7 @@ export function forgetAllHistory() {
   const d = D();
   d.withTransactionSync(() => {
     d.runSync('DELETE FROM edits');
-    d.runSync("UPDATE entries SET history = 0, base = '', edits = 0, lastT = 0 WHERE history <> 0 OR edits <> 0 OR base <> ''");
+    d.runSync("UPDATE entries SET history = 0, base = '', edits = 0, lastT = 0, lastWall = 0 WHERE history <> 0 OR edits <> 0 OR base <> ''");
   });
   scrub();
 }
@@ -190,9 +217,14 @@ export function deleteEverything() {
   scrub();
 }
 
-/** Belt and braces: if the file was ever left in write-ahead mode (an older build), empty that log too. */
+/**
+ * Belt and braces: if the file was ever left in write-ahead mode (an older build), empty that log too. It runs after
+ * the change is saved, so if it fails the change still stands and is not reported as a failed save (Codex re-read
+ * 2026-11-24, 3: a failed checkpoint after Delete everything said "Couldn't save" with every entry already gone). The
+ * journal runs in rollback mode with secure delete, so there is normally no log to empty.
+ */
 function scrub() {
-  D().execSync('PRAGMA wal_checkpoint(TRUNCATE);');
+  try { D().execSync('PRAGMA wal_checkpoint(TRUNCATE);'); } catch { /* the change itself is saved */ }
 }
 
 /** Removes an entry that was opened and never written in. */

@@ -12,15 +12,16 @@ function tryOpen(): true | unknown {
 }
 
 /**
- * Shown when the journal cannot be opened, or a screen fails: nothing has been changed and Try again starts over. The
+ * Shown when the journal cannot be opened, or a screen fails: the saved entries are kept and Try again starts over
+ * (a screen that failed may have saved its last change, so it never claims nothing changed: Codex re-read 2026-11-24, 6). The
  * app used to open half-started, and the next write could replace the journal with an empty one (QA sweep 2026-11-24, B03).
  */
 function Trouble({ title, error, retry }: { title: string; error: unknown; retry: () => void }) {
   return (
     <Screen edges={['top', 'left', 'right', 'bottom']}>
       <Title>Replay</Title>
-      <Body>{title} Nothing in it has been changed.</Body>
-      <Body>This can happen when the phone is short of space or still locked. Try again in a moment; your entries stay as they were.</Body>
+      <Body>{title} Your saved entries are kept on this phone.</Body>
+      <Body>This can happen when the phone is short of space or still locked. Try again in a moment.</Body>
       <Button label="Try again" onPress={retry} big testID="retry" />
       <Muted>{error instanceof Error ? error.message : String(error)}</Muted>
     </Screen>

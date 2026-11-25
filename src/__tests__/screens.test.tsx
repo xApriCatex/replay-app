@@ -1,9 +1,12 @@
 // The real screens, driven through Expo Router's own test router over a real SQLite journal (Node's), so each finding
 // of the 2026-11-24 QA sweep is checked where the writer meets it, not only in the helpers underneath.
-import { Stack } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { act, fireEvent, renderRouter, screen } from 'expo-router/testing-library';
 import { render } from '@testing-library/react-native';
-import { AccessibilityInfo, Alert, AppState } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, StyleSheet } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import { ErrorBoundary } from '../app/_layout';
 
 import { Button } from '@/components/ui';
 import { Recorder } from '@/lib/edits';
@@ -250,4 +253,105 @@ describe('B12: a tap guard that a clock set back cannot stretch', () => {
     await fireEvent.press(screen.getByTestId('b'));
     expect(pressed).toHaveBeenCalledTimes(2);
   });
+});
+
+// The outside re-read of these fixes (Codex, round 2): each test here failed on the first round's code.
+describe('re-read 2: "Leave without saving" leaves the unsaved words out, even when the phone can write again', () => {
+  /** The user answers "Leave without saving"; the phone lets writes through again while the question is up. */
+  function leaveAndUnblock() {
+    (Alert.alert as jest.Mock).mockImplementation((title, message, buttons) => {
+      alerts.push({ title, message });
+      const leave = (buttons as { text?: string; onPress?: () => void }[] | undefined)?.find(b => b.text === 'Leave without saving');
+      if (leave) { db.raw.exec('PRAGMA query_only = OFF'); leave.onPress?.(); }
+    });
+  }
+  test('Done', async () => {
+    setSetting('historyMode', 'always');
+    const id = written(['hi']);
+    const r = await renderRouter(routes(), { initialUrl: `/write/${id}` });
+    db.raw.exec('PRAGMA query_only = ON');
+    leaveAndUnblock();
+    await typeInto('hi there');
+    await fireEvent.press(screen.getByTestId('done'));
+    await flush();
+    r.unmount();
+    expect(getEntry(id)!.text).toBe('hi');
+    expect(loadEdits(id)).toHaveLength(1);
+  });
+  test('Back', async () => {
+    setSetting('historyMode', 'always');
+    const id = written(['hi']);
+    const r = await renderRouter(routes(), { initialUrl: '/' });
+    await fireEvent.press(screen.getByTestId(`entry-${id}`));
+    await fireEvent.press(screen.getByTestId('continue'));
+    db.raw.exec('PRAGMA query_only = ON');
+    leaveAndUnblock();
+    await typeInto('hi there');
+    await act(async () => { router.back(); });
+    await flush();
+    r.unmount();
+    expect(alerts.map(a => a.title)).toContain('Your last changes are not saved');
+    expect(getEntry(id)!.text).toBe('hi');
+  });
+});
+
+test('re-read 7: Done after erasing a history entry goes to its page even when the journal cannot be read then', async () => {
+  setSetting('historyMode', 'always');
+  const r = await renderRouter(routes(), { initialUrl: '/' });
+  await fireEvent.press(screen.getByTestId('new-entry'));
+  await typeInto('x');
+  await typeInto('');
+  const get = db.getFirstSync.bind(db);
+  db.getFirstSync = ((sql: string, p?: (string | number | null)[]) => {
+    if (/SELECT \* FROM entries/.test(sql)) throw new Error('disk I/O error');
+    return get(sql, p);
+  }) as typeof db.getFirstSync;
+  await fireEvent.press(screen.getByTestId('done'));
+  await flush();
+  db.getFirstSync = get;
+  expect(r.getPathname()).toMatch(/^\/entry\//);
+});
+
+describe('re-read 5: a replay starts by itself only while the app is in front', () => {
+  const was = Object.getOwnPropertyDescriptor(AppState, 'currentState')!;
+  afterEach(() => { Object.defineProperty(AppState, 'currentState', was); });
+  test.each([['active', 'Pause'], ['inactive', 'Play'], ['background', 'Play']])('%s: the button says %s', async (state, label) => {
+    Object.defineProperty(AppState, 'currentState', { value: state, configurable: true, writable: true });
+    const id = written(['a', 'ab']);
+    await renderRouter(routes(), { initialUrl: `/replay/${id}` });
+    await flush();
+    expect(screen.getByTestId('play').props.accessibilityLabel).toBe(label);
+  });
+});
+
+test('re-read 12: a pasted block and a cut at the same moment show two separate ticks', async () => {
+  (AccessibilityInfo.isReduceMotionEnabled as jest.Mock).mockResolvedValue(true);
+  // The last edit takes out a pasted block and puts another in its place: a cut and a block at one moment.
+  const id = written(['I ', 'I twenty characters!!!', 'I ##########################']);
+  await renderRouter(routes(), { initialUrl: `/replay/${id}` });
+  await flush();
+  const box = (t: { props: Record<string, unknown> }) => {
+    const s = StyleSheet.flatten(t.props.style as never) as Record<string, unknown>;
+    return [s.left, s.top, s.height];
+  };
+  const cut = box(screen.getByTestId('tick-cut'));
+  expect(screen.getAllByTestId('tick-block').map(box)).not.toContainEqual(cut);
+});
+
+test('re-read 6: the screen shown after a crash does not claim nothing was changed', async () => {
+  await render(<SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
+    <ErrorBoundary error={new Error('boom')} retry={async () => {}} />
+  </SafeAreaProvider>);
+  expect(screen.queryByText(/has been changed|stay as they were/)).toBeNull();
+  expect(screen.getByText(/saved entries are kept/)).toBeTruthy();
+});
+
+test('re-read 15: one entry is spoken of in the singular in Delete everything', async () => {
+  setSetting('historyMode', 'always');
+  written(['a']);
+  answer = 'Cancel';
+  await renderRouter(routes(), { initialUrl: '/settings' });
+  await fireEvent.press(screen.getByText('Delete everything'));
+  await flush();
+  expect(alerts.map(a => a.message)).toContain('The 1 entry and its history are removed from this phone for good.');
 });
