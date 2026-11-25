@@ -228,15 +228,15 @@ export function numbers(tl: Timeline): Numbers {
   return { kept: words(tl.final), takenOut: out, activeMs: tl.activeMs, elapsedMs: tl.realDuration, sittings: tl.sittings };
 }
 
-/** "4 min", "12 s", "2 h 5 min", "3 days". */
+/** "4 min", "12 s", "2 h 5 min", "3 days". Each unit is rounded once from the exact time, never from a rounded one (43ca). */
 export function span(ms: number): string {
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s} s`;
-  const m = Math.round(s / 60);
+  const m = Math.round(ms / 60_000);
   if (m < 60) return `${m} min`;
   const h = Math.floor(m / 60);
   if (h < 48) return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
-  return `${Math.round(h / 24)} days`;
+  return `${Math.round(ms / 86_400_000)} days`;
 }
 
 /** "Tue 17 Nov 2026" for an entry's date. */

@@ -118,7 +118,8 @@ export function historyMode(): HistoryMode | undefined {
 export type Summary = Pick<Entry, 'id' | 'created' | 'updated' | 'history' | 'edits'> & { first: string };
 export function listEntries(): Summary[] {
   return D().getAllSync<Summary>(
-    `SELECT id, created, updated, history, edits, substr(text, 1, 200) AS first FROM entries ORDER BY created DESC`)
+    // The preview starts after any leading spaces and blank lines, so it shows the first written line (43cq).
+    `SELECT id, created, updated, history, edits, substr(ltrim(text, char(32, 9, 10, 13)), 1, 200) AS first FROM entries ORDER BY created DESC`)
     // A cut through an escaped character leaves its first half at the end of the stored form; that half is dropped
     // before decoding, so a real escape-mark character the writer typed is kept (Codex re-read 2026-11-24, 10).
     .map(e => ({ ...e, first: dec(e.first.replace(/\uE000$/, '')) }));
@@ -135,7 +136,7 @@ export function getEntry(id: string): Entry | undefined {
  * text was all erased, so its replay stays reachable (QA sweep 2026-11-24, B06).
  */
 export function isBlank(e: Pick<Entry, 'text' | 'edits'>): boolean {
-  return !e.text && !e.edits;
+  return !e.text.trim() && !e.edits; // spaces or new lines alone are not an entry (43cq)
 }
 
 export function loadEdits(id: string): Edit[] {
@@ -158,10 +159,13 @@ export function createEntry(history: boolean, now = Date.now()): string {
 export function recordEdit(id: string, e: Edit, text: string, wall = e.t) {
   const d = D();
   d.withTransactionSync(() => {
-    const row = d.getFirstSync<{ edits: number; history: number }>('SELECT edits, history FROM entries WHERE id = ?', [id]);
+    const row = d.getFirstSync<{ history: number; next: number }>(
+      'SELECT history, (SELECT COALESCE(MAX(seq), -1) + 1 FROM edits WHERE entry = ?) AS next FROM entries WHERE id = ?', [id, id]);
     if (!row) throw new Error('entry not found');
     if (row.history) {
-      d.runSync('INSERT INTO edits (entry, seq, t, at, rm, ins) VALUES (?, ?, ?, ?, ?, ?)', [id, row.edits, e.t, e.at, enc(e.rm), enc(e.ins)]);
+      // The edit's number follows the largest one stored, never the count: a count that fell behind would clash with a
+      // stored edit and refuse every later save (43dg).
+      d.runSync('INSERT INTO edits (entry, seq, t, at, rm, ins) VALUES (?, ?, ?, ?, ?, ?)', [id, row.next, e.t, e.at, enc(e.rm), enc(e.ins)]);
       d.runSync('UPDATE entries SET text = ?, updated = ?, edits = edits + 1, lastT = ?, lastWall = ? WHERE id = ?',
         [enc(text), Math.round(wall), e.t, wall, id]);
     } else {

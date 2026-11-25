@@ -8,12 +8,12 @@ export const LIGHT = {
   cardHigh: '#ebe6de',
   line: '#dcd5ca',
   text: '#1f1d1a',
-  muted: '#5c5750', // 6.4:1 on bg
-  faint: '#8d877e',
+  muted: '#5c5750', // 6.4:1 on bg; every text colour is checked on every background by rules-1125.test.ts (43da)
+  faint: '#6b665e',
   accent: '#2f3b52',
   accentText: '#f6f3ee',
   ghost: '#9a4a3c', // deleted words while they fade
-  mark: '#a86a1c', // pause and rewrite marks on the finished text
+  mark: '#8f5a16', // pause and rewrite marks on the finished text
   link: '#2f3b52',
   danger: '#a3402f',
   scheme: 'light' as 'light' | 'dark',
@@ -26,7 +26,7 @@ export const DARK: typeof LIGHT = {
   line: '#34343b',
   text: '#ebe7e0',
   muted: '#a6a19a',
-  faint: '#75716b',
+  faint: '#94908a',
   accent: '#9fb1d3',
   accentText: '#16161a',
   ghost: '#e0998a',
