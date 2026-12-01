@@ -35,7 +35,8 @@ name: Speeds and the slider, measured
     id: "replay-clock"
 - evalScript: ${output.total = parseInt(maestro.copiedText.split('/')[1].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[1].split(':')[1])}
 - assertTrue: ${output.total == Math.floor(SEED_MS / 1000)}
-# The slider: a tap at 20%, 80%, 50% and 20% again lands within a second of that share of the length, and shows the
+# The slider: a tap at 20%, 80%, 50% and 20% again lands within a second of that share of the length (the clock shows
+# whole seconds cut down, so a reading of s means s to s+1; run 46640705110 read 59 for 60.3 and the keys agreed), and shows the
 # text the stored keys say is written by then (within two keys: one point of the slider is about a quarter second).
 - tapOn:
     id: "scrubber"
@@ -47,7 +48,7 @@ name: Speeds and the slider, measured
     id: "replay-page"
 - evalScript: ${output.t20 = maestro.copiedText.replace(/^Text so far:[ ]?/, '')}
 - evalScript: ${console.log('slider at 20% - ' + output.s20 + ' s, ' + output.t20.length + ' keys shown, ' + N20 + ' expected')}
-- assertTrue: ${Math.abs(output.s20 - SEED_MS * 0.2 / 1000) <= 1}
+- assertTrue: ${Math.abs(output.s20 + 0.5 - SEED_MS * 0.2 / 1000) <= 1.5}
 - assertTrue: ${SEED_TEXT.indexOf(output.t20) == 0}
 - assertTrue: ${Math.abs(output.t20.length - N20) <= 2}
 - tapOn:
@@ -60,7 +61,7 @@ name: Speeds and the slider, measured
     id: "replay-page"
 - evalScript: ${output.t80 = maestro.copiedText.replace(/^Text so far:[ ]?/, '')}
 - evalScript: ${console.log('slider at 80% - ' + output.s80 + ' s, ' + output.t80.length + ' keys shown, ' + N80 + ' expected')}
-- assertTrue: ${Math.abs(output.s80 - SEED_MS * 0.8 / 1000) <= 1}
+- assertTrue: ${Math.abs(output.s80 + 0.5 - SEED_MS * 0.8 / 1000) <= 1.5}
 - assertTrue: ${SEED_TEXT.indexOf(output.t80) == 0}
 - assertTrue: ${Math.abs(output.t80.length - N80) <= 2}
 - tapOn:
@@ -73,7 +74,7 @@ name: Speeds and the slider, measured
     id: "replay-page"
 - evalScript: ${output.t50 = maestro.copiedText.replace(/^Text so far:[ ]?/, '')}
 - evalScript: ${console.log('slider at 50% - ' + output.s50 + ' s, ' + output.t50.length + ' keys shown, ' + N50 + ' expected')}
-- assertTrue: ${Math.abs(output.s50 - SEED_MS * 0.5 / 1000) <= 1}
+- assertTrue: ${Math.abs(output.s50 + 0.5 - SEED_MS * 0.5 / 1000) <= 1.5}
 - assertTrue: ${SEED_TEXT.indexOf(output.t50) == 0}
 - assertTrue: ${Math.abs(output.t50.length - N50) <= 2}
 - tapOn:
@@ -86,7 +87,7 @@ name: Speeds and the slider, measured
     id: "replay-page"
 - evalScript: ${output.t20b = maestro.copiedText.replace(/^Text so far:[ ]?/, '')}
 - evalScript: ${console.log('slider at 20% - ' + output.s20b + ' s, ' + output.t20b.length + ' keys shown, ' + N20 + ' expected')}
-- assertTrue: ${Math.abs(output.s20b - SEED_MS * 0.2 / 1000) <= 1}
+- assertTrue: ${Math.abs(output.s20b + 0.5 - SEED_MS * 0.2 / 1000) <= 1.5}
 - assertTrue: ${SEED_TEXT.indexOf(output.t20b) == 0}
 - assertTrue: ${Math.abs(output.t20b.length - N20) <= 2}
 - assertTrue: ${output.s20b == output.s20 && output.t20b == output.t20}
