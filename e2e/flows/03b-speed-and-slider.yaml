@@ -180,6 +180,20 @@ name: Speeds and the slider, measured
 - evalScript: ${console.log('1× paused at ' + output.c + ' s shows ' + output.tx.length + ' keys, the stored times say ' + output.lo + ' to ' + output.hi)}
 - assertTrue: ${output.tx.length >= output.lo && output.tx.length <= output.hi}
 - assertTrue: ${SEED_TEXT.indexOf(output.tx) == 0}
+# Paused, the clock and the text hold still for 3 s (moved here from 03, whose 24 s replay a slow tap can outrun).
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.held = maestro.copiedText}
+- extendedWaitUntil:
+    visible: "__never_on_screen__"
+    timeout: 3000
+    optional: true
+- copyTextFrom:
+    id: "replay-clock"
+- assertTrue: ${maestro.copiedText == output.held}
+- copyTextFrom:
+    id: "replay-page"
+- assertTrue: ${maestro.copiedText.replace(/^Text so far:[ ]?/, '') == output.tx}
 - tapOn: "2×"
 - swipe:
     start: "50%, 84%"

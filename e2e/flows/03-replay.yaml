@@ -83,37 +83,9 @@ name: The replay plays, pauses, steps and seeks
 - assertVisible: "Paused ${PAUSE_S} s"
 - assertVisible: "Text so far: I am ?"
 - takeScreenshot: 05-replay-pause
-# Play, then pause: once paused, the clock and text hold still for 3 s. The second tap must not wait for the screen
-# to settle (it never does while playing): a late tap would land at the end and start it over (run 4).
-# Both taps in one command, 0.8 s apart: two separate taps each look the button up again, which on the CI Mac took
-# longer than the rest of the playback (runs 4-6).
-- tapOn:
-    id: "play"
-    repeat: 2
-    delay: 800
-    waitToSettleTimeoutMs: 300
-    retryTapIfNoChange: false
-- extendedWaitUntil:
-    visible: "Play"
-    timeout: 5000
-- assertNotVisible: "Play again"
-- copyTextFrom:
-    id: "replay-clock"
-- evalScript: ${output.paused = maestro.copiedText}
-- copyTextFrom:
-    id: "replay-page"
-- evalScript: ${output.pausedText = maestro.copiedText}
-- extendedWaitUntil:
-    visible: "__never_on_screen__"
-    timeout: 3000
-    optional: true
-- copyTextFrom:
-    id: "replay-clock"
-- assertTrue: ${maestro.copiedText == output.paused}
-- copyTextFrom:
-    id: "replay-page"
-- assertTrue: ${maestro.copiedText == output.pausedText}
-# Resume: it plays on to the end.
+# Play from the long pause to the end. Pausing is checked in 03b on its 3-minute seeded replay: this replay is
+# about 24 s, and on the small phone one robot tap took 9 s (run 46652798775), so a pause tap here can land after
+# the end.
 - tapOn:
     id: "play"
 - extendedWaitUntil:
