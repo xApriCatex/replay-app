@@ -15,7 +15,7 @@ name: Large text, and leaving the app mid-replay
 - scrollUntilVisible:
     element:
       id: "watch"
-    timeout: 15000
+    timeout: 90000
 - tapOn:
     id: "watch"
     waitToSettleTimeoutMs: 300

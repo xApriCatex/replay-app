@@ -165,17 +165,31 @@ for F in $FLOWS; do
   # (the odd form keeps the Mac's bash 3.2 from calling an empty list unset)
   maestro --device "$UDID" test ${VARS[@]+"${VARS[@]}"} "$FLOW" \
     --test-output-dir="$OUT/$F" --debug-output="$OUT/$F/debug" --flatten-debug-output \
-    --format=JUNIT --output="$OUT/$F.xml"
-  CODE=$?
+    --format=JUNIT --output="$OUT/$F.xml" 2>&1 | tee "$OUT/$F.console"
+  CODE=${PIPESTATUS[0]}
   # Maestro's own driver can lose track of which app is in front ("No foreground app found": run 46640705110, 05b,
   # large phone, app idle on its home screen for the whole minute). Only then, and only if the flow had not yet done
   # anything to the app (every step before the failed one was setup or launch), the flow runs once more, said loudly.
-  if [ $CODE -ne 0 ] && grep -qs "No foreground app found" "$OUT/$F"/debug/xctest_runner_*.log      && python3 "$HERE/untouched.py" "$OUT/$F"; then
-    echo "RETRIED: $F (Maestro's driver lost the app in front before the flow had touched it)"
+  # The same for the driver dying under the launch step ("Device became unreachable while processing terminateApp":
+  # run 46680348013, 03 and 08e) and for a driver that never started, so no step ran ("iOS driver not ready in time":
+  # the same run, 02). A failure inside the flow's own steps is never retried.
+  GLITCH=""
+  if [ $CODE -ne 0 ]; then
+    if grep -qs "No foreground app found" "$OUT/$F"/debug/xctest_runner_*.log && python3 "$HERE/untouched.py" "$OUT/$F"; then
+      GLITCH="Maestro's driver lost the app in front before the flow had touched it"
+    elif grep -rqs "Device became unreachable" "$OUT/$F" "$OUT/$F.console" && python3 "$HERE/untouched.py" "$OUT/$F"; then
+      GLITCH="Maestro's driver died during the launch step, before the flow had touched the app"
+    elif grep -qs "iOS driver not ready in time" "$OUT/$F.console" && ! find "$OUT/$F" -name "commands*.json" 2>/dev/null | grep -q .; then
+      GLITCH="Maestro's driver never started, so no step ran"
+    fi
+  fi
+  if [ -n "$GLITCH" ]; then
+    echo "RETRIED: $F ($GLITCH)"
     RETRIED="$RETRIED $F"
     mv "$OUT/$F" "$OUT/$F-first-try"
-    maestro --device "$UDID" test ${VARS[@]+"${VARS[@]}"} "$FLOW"       --test-output-dir="$OUT/$F" --debug-output="$OUT/$F/debug" --flatten-debug-output       --format=JUNIT --output="$OUT/$F.xml"
-    CODE=$?
+    mv "$OUT/$F.console" "$OUT/$F-first-try.console" 2>/dev/null || true
+    maestro --device "$UDID" test ${VARS[@]+"${VARS[@]}"} "$FLOW"       --test-output-dir="$OUT/$F" --debug-output="$OUT/$F/debug" --flatten-debug-output       --format=JUNIT --output="$OUT/$F.xml" 2>&1 | tee "$OUT/$F.console"
+    CODE=${PIPESTATUS[0]}
   fi
   case "$F" in 03c-*|03d-*) xcrun simctl ui "$UDID" content_size large || { echo "FAILED: could not put the text size back"; FAILED=1; } ;; esac
   case "$F" in 03d-*) xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true; motion false || FAILED=1 ;; esac
