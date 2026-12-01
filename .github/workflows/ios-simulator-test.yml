@@ -11,7 +11,7 @@ on:
 jobs:
   robot:
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 75  # public repo, free Mac minutes; compile ~15 min + 18 flows ~20 min on Codemagic M2; a hung run stops here
     env:
       CI: "1"
     steps:

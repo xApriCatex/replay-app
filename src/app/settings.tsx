@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 
 import { attempt } from '@/components/attempt';
 import { confirm, notify } from '@/components/confirm';
@@ -33,6 +33,9 @@ export default function Settings() {
       if (attempt(deleteEverything)) router.dismissAll();
     }
   };
+
+  // Opened by a link on a fresh install: the welcome screen explains what history keeps before anyone can pick it (rule 43w).
+  if (!mode) return <Redirect href="/welcome" />;
 
   return (
     <Screen>
