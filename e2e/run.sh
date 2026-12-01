@@ -220,6 +220,8 @@ PY
       check deleted "glumvortex" || FAILED=1
       # every step was recorded as it happened, not only the end: the word typed, the word gone, then the rest
       check states "I am glumvortex" "I am " "$FIRST" || FAILED=1
+      # and each key exactly as the robot pressed it, one edit per key, nothing extra or merged (Codex re-judge 6)
+      check keys "$FIRST" "+I am glumvortex" -10 "+fine. Then I slept." || FAILED=1
       copy_db db-after-02 || FAILED=1
       # the long pause the robot took (over 10 s) is in the stored times
       check sql "select count(*) > 0 from edits e join edits f on f.entry = e.entry and f.seq = e.seq + 1 where f.t - e.t >= 10000" "1;" || FAILED=1

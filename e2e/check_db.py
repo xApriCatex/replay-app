@@ -223,6 +223,42 @@ def main():
             time.sleep(2)
         print(f"FAILED: {query}: got '{got}', needed '{want}'")
         return 1
+    if cmd == 'keys':
+        # keys <saved text> <step>...: the entry with this text recorded exactly these keys and nothing else, one edit
+        # per key, in order (Codex re-judge 6: "every recorded key against an exact list", not only states passed).
+        # A step "+abc" types a, b, c one key at a time at the cursor; "-N" presses Backspace N times.
+        text, steps = args[0], args[1:]
+        want, cur, body = [], 0, ''
+        for s in steps:
+            if s.startswith('+'):
+                for ch in s[1:]:
+                    want.append((cur, '', ch))
+                    body = body[:cur] + ch + body[cur:]
+                    cur += 1
+            else:
+                for _ in range(int(s[1:])):
+                    want.append((cur - 1, body[cur - 1], ''))
+                    body = body[:cur - 1] + body[cur:]
+                    cur -= 1
+        if body != text:
+            print(f'FAILED: the steps type {body!r}, not {text!r} (fix the check)')
+            return 2
+        ids = [r[0] for r in con.execute('select id, text from entries').fetchall() if dec(r[1]) == text]
+        if len(ids) != 1:
+            print(f'FAILED: {len(ids)} entries hold {text!r}, needed 1')
+            return 1
+        got = [(at, dec(rm) or '', dec(ins) or '') for at, rm, ins in
+               con.execute('select at, rm, ins from edits where entry = ? order by seq', (ids[0],)).fetchall()]
+        for i, (g, w) in enumerate(zip(got, want)):
+            if g != w:
+                print(f'FAILED: key {i + 1} of {len(want)} stored as {g!r}, the robot pressed {w!r}')
+                return 1
+        if len(got) != len(want):
+            extra = got[len(want):len(want) + 3] or want[len(got):len(got) + 3]
+            print(f'FAILED: {len(got)} edits stored, the robot pressed {len(want)} keys (first difference: {extra!r})')
+            return 1
+        print(f'Database: all {len(want)} keys stored exactly as pressed, in order, nothing extra (ok)')
+        return 0
     if cmd == 'deleted':
         word = args[0]
         # A word deleted key by key is several edits: backspaces remove its letters last first, forward deletes first
