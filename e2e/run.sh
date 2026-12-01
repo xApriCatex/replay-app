@@ -18,9 +18,10 @@ export MAESTRO_DISABLE_UPDATE_CHECK=true
 export MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
 export MAESTRO_DRIVER_STARTUP_TIMEOUT=240000
 
-# The newest iOS the Mac has, on a large ordinary iPhone.
-UDID=$(xcrun simctl list devices available -j | python3 -c '
-import json, re, sys
+# The newest iOS the Mac has, on a large ordinary iPhone; PHONE=small: on the smallest iPhone it has (Codex re-judge 6).
+UDID=$(xcrun simctl list devices available -j | PHONE="${PHONE:-large}" python3 -c '
+import json, os, re, sys
+small = os.environ["PHONE"] == "small"
 d = json.load(sys.stdin)["devices"]
 best = None
 for runtime, devs in d.items():
@@ -32,7 +33,10 @@ for runtime, devs in d.items():
         n = x["name"]
         if not n.startswith("iPhone"):
             continue
-        rank = (ver, "Pro Max" in n, "Pro" in n, n)
+        if small:  # the smallest screen: SE, then mini, then the "e" model, then the plain one
+            rank = (ver, "SE" in n, "mini" in n, n.endswith("e"), not any(w in n for w in ("Pro", "Plus", "Max", "Air")), n)
+        else:
+            rank = (ver, "Pro Max" in n, "Pro" in n, n)
         if best is None or rank > best[0]:
             best = (rank, x["udid"], n, runtime)
 if not best:
@@ -55,6 +59,13 @@ xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b | tail -2
 xcrun simctl install "$UDID" "$APP" || exit 1
 NAME="$(basename "$APP" .app)"
+
+# Reduce Motion on or off for the whole simulated phone (Settings > Accessibility > Motion), and read back.
+motion() {
+  xcrun simctl spawn "$UDID" defaults write com.apple.Accessibility ReduceMotionEnabled -bool "$1" || { echo "FAILED: could not set Reduce Motion $1"; return 1; }
+  xcrun simctl spawn "$UDID" notifyutil -p com.apple.accessibility.reduce.motion.status >/dev/null 2>&1 || true
+  echo "Reduce Motion now: $(xcrun simctl spawn "$UDID" defaults read com.apple.Accessibility ReduceMotionEnabled 2>/dev/null)"
+}
 
 # The app's own journal file, read directly.
 db() {
@@ -96,7 +107,7 @@ gone() { check absent --root "$(data_dir)" "$@"; }
 
 # The flows, in order. Every one must exist and run, and every one has its stored-data check below: a flow that is
 # missing, extra or unchecked fails the run (Codex review of run 3: a deleted flow used to vanish silently).
-FLOWS="01-consent 02-write 03-replay 03b-speed-and-slider 03c-big-text-and-away 04-marks-and-details 05a-history-kept 05b-history-off 05c-typed-while-off 05d-history-back-on 06-forget
+FLOWS="01-consent 02-write 03-replay 03b-speed-and-slider 03c-big-text-and-away 03d-reduce-motion 04-marks-and-details 05a-history-kept 05b-history-off 05c-typed-while-off 05d-history-back-on 06-forget
 07-ask-and-text-only 08-relaunch-and-continue 08b-save-fails 08c-save-recovers 08d-done-after-recovery 08e-half-save-fails
 08f-more-history 09a-delete-cancel 09a-delete-one 09b-forget-all-cancel 09c-forget-all 09-delete-everything"
 FAILED=0
@@ -139,6 +150,11 @@ for F in $FLOWS; do
     03c-*)
       # the largest text size iOS offers, put back to the usual size straight after the flow, pass or fail
       xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large || { echo "FAILED: could not set the text size"; FAILED=1; } ;;
+    03d-*)
+      # Reduce Motion on and the largest text, with the app stopped so it reads them afresh; both put back after.
+      xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+      motion true || FAILED=1
+      xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large || { echo "FAILED: could not set the text size"; FAILED=1; } ;;
   esac
   RAN=$((RAN + 1))
   # (the odd form keeps the Mac's bash 3.2 from calling an empty list unset)
@@ -146,7 +162,8 @@ for F in $FLOWS; do
     --test-output-dir="$OUT/$F" --debug-output="$OUT/$F/debug" --flatten-debug-output \
     --format=JUNIT --output="$OUT/$F.xml"
   CODE=$?
-  [ "${F#03c-}" != "$F" ] && { xcrun simctl ui "$UDID" content_size large || { echo "FAILED: could not put the text size back"; FAILED=1; }; }
+  case "$F" in 03c-*|03d-*) xcrun simctl ui "$UDID" content_size large || { echo "FAILED: could not put the text size back"; FAILED=1; } ;; esac
+  case "$F" in 03d-*) xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true; motion false || FAILED=1 ;; esac
   if [ $CODE -ne 0 ]; then
     FAILED=1
     echo "FAILED: $F (exit $CODE)."
@@ -228,6 +245,9 @@ PY
       # its length in whole seconds, rounded as the app rounds it (half up), for 03 to find on screen
       PAUSE_S="$(python3 -c 'import sqlite3, sys; g = sqlite3.connect(sys.argv[1]).execute("select max(f.t - e.t) from edits e join edits f on f.entry = e.entry and f.seq = e.seq + 1").fetchone()[0]; print(int(g / 1000 + 0.5))' "$(db)")" || PAUSE_S=""
       echo "Database: the long pause is stored as about $PAUSE_S s" ;;
+    03d-*)
+      # Watching with Reduce Motion changed nothing stored.
+      inventory "$FIRST|1;" || FAILED=1 ;;
     03c-*)
       # Leaving and coming back changed nothing stored.
       inventory "$FIRST|1;" || FAILED=1

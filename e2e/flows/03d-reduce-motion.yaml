@@ -1,0 +1,58 @@
+# With Reduce Motion on and the largest text (run.sh sets both before this flow, with the app stopped, and puts them
+# back after), the replay does not start moving by itself: it opens paused at the start, every control is on screen,
+# and it plays only when the reader asks (Codex re-judge 6: small phone + Reduce Motion was untested; the small phone
+# is the "small" job of the workflow, which runs every flow on the smallest iPhone the Mac has).
+# VoiceOver itself cannot run in the iOS Simulator; what it reads is the labels, and those are what this suite reads.
+appId: app.replayjournal
+name: Reduce Motion, largest text
+---
+- runFlow: ../sub/launch.yaml
+- extendedWaitUntil:
+    visible: "New entry"
+    timeout: 60000
+- tapOn: ".*I am fine\\. Then I slept.*"
+- scrollUntilVisible:
+    element:
+      id: "watch"
+    timeout: 15000
+- tapOn:
+    id: "watch"
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "replay-clock"
+    timeout: 15000
+# 4 s with nobody touching it: a replay that started by itself (about 7 s long) would be well under way by now.
+- evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 4000) {} return 0; })()}
+- assertVisible: "Play"
+- assertNotVisible: "Pause"
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.c0 = maestro.copiedText}
+- evalScript: ${console.log('Reduce Motion on, clock after 4 s untouched ' + output.c0)}
+- assertTrue: ${output.c0.split('/')[0].trim() == '0:00'}
+- copyTextFrom:
+    id: "replay-page"
+# nothing written yet (the page reads 'empty' to VoiceOver then)
+- assertTrue: ${maestro.copiedText.replace(/^Text so far:[ ]?/, '') == 'empty'}
+# Every control is reachable at this size.
+- assertVisible:
+    id: "replay-text"
+- assertVisible:
+    id: "scrubber"
+- assertVisible:
+    id: "step-back"
+- assertVisible:
+    id: "play"
+- takeScreenshot: 06d-reduce-motion-opened
+# It plays when asked, to the end.
+- tapOn:
+    id: "play"
+    waitToSettleTimeoutMs: 300
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Play again"
+    timeout: 60000
+- assertVisible: "Text so far: I am fine\\. Then I slept\\."
+- takeScreenshot: 06e-reduce-motion-played

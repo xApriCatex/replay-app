@@ -11,9 +11,15 @@ on:
 jobs:
   robot:
     runs-on: xcode-27
+    # every flow on a large iPhone and on the smallest one the Mac has (Codex re-judge 6), side by side
+    strategy:
+      fail-fast: false
+      matrix:
+        phone: [large, small]
     timeout-minutes: 75  # public repo, free Mac minutes; compile ~15 min + 18 flows ~20 min on Codemagic M2; a hung run stops here
     env:
       CI: "1"
+      PHONE: ${{ matrix.phone }}
     steps:
       - uses: actions/checkout@v4
 
@@ -75,7 +81,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: robot-run
+          name: robot-run-${{ matrix.phone }}
           retention-days: 7
           if-no-files-found: ignore
           path: |
