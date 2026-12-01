@@ -1,7 +1,8 @@
 # At the largest text size iOS offers (run.sh sets it before this flow and puts it back after), the replay's page and
 # every control of the fixed bar under it are still on screen; and leaving the app pauses the replay, which stays
-# paused on return rather than playing on or jumping ahead (Codex re-judge 5: both were untested). The robot's own
-# entry plays for about 7 s; the app stays away for 9 s, so a replay that kept going would be over by the return.
+# paused on return rather than playing on or jumping ahead (Codex re-judge 5: both were untested). It plays the
+# 3-minute seeded entry run.sh puts in (the robot's own 22 s entry ran out before Home on a slow Mac); the app stays
+# away for 9 s, and on return the clock may be no further on than the time from the last reading to Home.
 appId: app.replayjournal
 name: Large text, and leaving the app mid-replay
 ---
@@ -9,7 +10,7 @@ name: Large text, and leaving the app mid-replay
 - extendedWaitUntil:
     visible: "New entry"
     timeout: 60000
-- tapOn: ".*I am fine\\. Then I slept.*"
+- tapOn: ".*Steady seeded line.*"
 # At this size the button may be below the fold of the entry's page; reaching it by scrolling is fine.
 - scrollUntilVisible:
     element:
@@ -24,7 +25,12 @@ name: Large text, and leaving the app mid-replay
     timeout: 15000
 # 1.5 s of playing first, so a replay that came back reset to the start would show less than was played.
 - evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 1500) {} return 0; })()}
+- evalScript: ${output.t0 = Date.now()}
+- copyTextFrom:
+    id: "replay-clock"
+- evalScript: ${output.c0 = parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1])}
 - pressKey: Home
+- evalScript: ${output.t1 = Date.now()}
 # Maestro has no plain wait; this one holds the robot for 9 s while the app is away.
 - evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 9000) {} return 0; })()}
 - launchApp:
@@ -44,6 +50,10 @@ name: Large text, and leaving the app mid-replay
 - assertTrue: ${output.c1.split('/')[0].trim() != output.c1.split('/')[1].trim()}
 # Not reset to the start on return (Codex re-judge 6): the clock is past 0:00 and some text is shown.
 - assertTrue: ${output.c1.split('/')[0].trim() != '0:00'}
+# Not jumped ahead while away: no further on than the time from the last reading to Home, plus 2 s of clock rounding.
+- evalScript: ${output.s1 = parseInt(output.c1.split('/')[0].split(':')[0]) * 60 + parseInt(output.c1.split('/')[0].split(':')[1])}
+- evalScript: ${console.log('clock before Home ' + output.c0 + ' s, on return ' + output.s1 + ' s, reading to Home ' + (output.t1 - output.t0) + ' ms')}
+- assertTrue: ${output.s1 >= output.c0 && output.s1 <= output.c0 + (output.t1 - output.t0) / 1000 + 2}
 - copyTextFrom:
     id: "replay-page"
 - assertTrue: ${maestro.copiedText.replace(/^Text so far:[ ]?/, '').length > 0}

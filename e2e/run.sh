@@ -149,6 +149,10 @@ for F in $FLOWS; do
       echo "Seeded replay: $SEED_MS ms; keys shown at 20/50/80%: $N20 $N50 $N80"
       VARS=(-e "SEED_TEXT=$SEED_TEXT" -e "SEED_MS=$SEED_MS" -e "N20=$N20" -e "N50=$N50" -e "N80=$N80" -e "SEED_STEP=500" -e "LEAD_IN=600") ;;
     03c-*)
+      # The 3-minute seeded entry again: the robot's own 22 s entry ran to its end before Home on a slow Mac (run
+      # 46667120990: a 1.5 s wait took 18 s). Taken out again after the flow, pass or fail.
+      xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+      check seed "$SEED_TEXT" 500 "$OUT/seed-snapshot-03c.json" || FAILED=1
       # the largest text size iOS offers, put back to the usual size straight after the flow, pass or fail
       xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large || { echo "FAILED: could not set the text size"; FAILED=1; } ;;
     03d-*)
@@ -232,6 +236,7 @@ PY
       01-*|02-*|05*) echo "Stopping: the flows after $F depend on what it leaves behind."; break ;;
       08b-*|08e-*) check block off || true ;; # never leave the journal refusing saves for the flows after
       03b-*) xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1; check unseed "$SEED_TEXT" "$OUT/seed-snapshot.json" || true ;; # nor the seeded entry in
+      03c-*) xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1; check unseed "$SEED_TEXT" "$OUT/seed-snapshot-03c.json" || true ;;
     esac
     continue
   fi
@@ -260,7 +265,9 @@ PY
       # Watching with Reduce Motion changed nothing stored.
       inventory "$FIRST|1;" || FAILED=1 ;;
     03c-*)
-      # Leaving and coming back changed nothing stored.
+      # Leaving and coming back changed nothing stored, of the seeded entry or the robot's own.
+      xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+      check unseed "$SEED_TEXT" "$OUT/seed-snapshot-03c.json" || FAILED=1
       inventory "$FIRST|1;" || FAILED=1
       check rebuild || FAILED=1 ;;
     03b-*)
