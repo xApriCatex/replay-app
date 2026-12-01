@@ -56,7 +56,12 @@ name: Large text, and leaving the app mid-replay
 - assertTrue: ${output.s1 >= output.c0 && output.s1 <= output.c0 + (output.t1 - output.t0) / 1000 + 2}
 - copyTextFrom:
     id: "replay-page"
-- assertTrue: ${maestro.copiedText.replace(/^Text so far:[ ]?/, '').length > 0}
+# The page is the start of the seeded entry, not blank ("Text so far: empty" must fail: Codex re-judge 7, #4), and
+# about as long as the clock says: the seed is one key per 0.5 s of its recorded time, so 2 characters a second.
+- evalScript: ${output.p1 = maestro.copiedText.replace(/^Text so far:[ ]?/, '').trim()}
+- evalScript: ${console.log('page on return, ' + output.p1.length + ' characters, clock ' + output.s1 + ' s')}
+- assertTrue: ${output.p1.length >= 3 && 'Steady seeded line, '.repeat(30).indexOf(output.p1) == 0}
+- assertTrue: ${output.p1.length >= 2 * output.s1 - 8 && output.p1.length <= 2 * output.s1 + 6}
 # Everything the reader needs is on screen at this size: the page, and the slider, clock and buttons below it.
 - assertVisible:
     id: "replay-text"

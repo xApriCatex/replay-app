@@ -69,6 +69,31 @@ test('the tap checks see a tap however it is written', () => {
   expect(taps.filter(c => isEditor(c.tapOn))).toHaveLength(2);
 });
 
+// A tap inside anything that can run its commands more than once (repeat, retry) is two taps when it repeats, and
+// a tapOn with its own repeat count is too (Codex re-judge 7, #8): no editor tap may sit in either.
+function repeatedEditorTaps(list: unknown, inLoop = false): number {
+  if (!Array.isArray(list)) return 0;
+  return list.reduce((n: number, c) => {
+    if (!c || typeof c !== 'object') return n;
+    const [name, body] = Object.entries(c as Cmd)[0] ?? [];
+    const b = body && typeof body === 'object' ? (body as Cmd) : undefined;
+    if (name === 'tapOn' && isEditor(b) && (inLoop || (b?.repeat !== undefined && Number(b.repeat) !== 1))) n += 1;
+    return n + repeatedEditorTaps(b?.commands, inLoop || name === 'repeat' || name === 'retry');
+  }, 0);
+}
+
+test.each(files.map(f => [path.relative(root, f), f]))('%s has no editor tap that can run twice', (_name, f) => {
+  expect(repeatedEditorTaps(yaml.loadAll(fs.readFileSync(f, 'utf8'))[1])).toBe(0);
+});
+
+test('the repeat check sees a tap in a repeat block and a tap with its own count', () => {
+  const flow = (s: string) => yaml.loadAll('appId: a\n---\n' + s)[1];
+  expect(repeatedEditorTaps(flow('- repeat:\n    times: 2\n    commands:\n      - tapOn: { id: editor }\n'))).toBe(1);
+  expect(repeatedEditorTaps(flow('- retry:\n    commands:\n      - tapOn: { id: editor }\n'))).toBe(1);
+  expect(repeatedEditorTaps(flow('- tapOn: { id: editor, repeat: 2 }\n'))).toBe(1);
+  expect(repeatedEditorTaps(flow('- tapOn: { id: editor, retryTapIfNoChange: false }\n'))).toBe(0);
+});
+
 // Kept as robot hygiene though it was not the cause of 05d (43au): the
 // robot's simulator starts with spell check, autocorrect and predictions off.
 test('the robot run turns the keyboard corrections off before the phone starts', () => {

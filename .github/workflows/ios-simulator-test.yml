@@ -20,8 +20,6 @@ jobs:
     env:
       CI: "1"
       PHONE: ${{ matrix.phone }}
-      # Maestro's driver can take over its default 120 s to start on a busy hosted Mac (run 46680348013, 02, small phone)
-      MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
     steps:
       - uses: actions/checkout@v4
 

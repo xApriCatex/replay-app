@@ -16,7 +16,8 @@ touch "$OUT/.started"
 export MAESTRO_CLI_NO_ANALYTICS=1
 export MAESTRO_DISABLE_UPDATE_CHECK=true
 export MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
-export MAESTRO_DRIVER_STARTUP_TIMEOUT=240000
+# Driver start-up limit: set here only (5 min; the cloud Mac can be slow to start it).
+export MAESTRO_DRIVER_STARTUP_TIMEOUT=300000
 
 # The newest iOS the Mac has, on a large ordinary iPhone; PHONE=small: on the smallest iPhone it has (Codex re-judge 6).
 UDID=$(xcrun simctl list devices available -j | PHONE="${PHONE:-large}" python3 -c '
@@ -175,9 +176,9 @@ for F in $FLOWS; do
   # the same run, 02). A failure inside the flow's own steps is never retried.
   GLITCH=""
   if [ $CODE -ne 0 ]; then
-    if grep -qs "No foreground app found" "$OUT/$F"/debug/xctest_runner_*.log && python3 "$HERE/untouched.py" "$OUT/$F"; then
+    if grep -qs "No foreground app found" "$OUT/$F"/debug/xctest_runner_*.log && python3 "$HERE/untouched.py" "$OUT/$F" "$OUT/$F.console"; then
       GLITCH="Maestro's driver lost the app in front before the flow had touched it"
-    elif grep -rqs "Device became unreachable" "$OUT/$F" "$OUT/$F.console" && python3 "$HERE/untouched.py" "$OUT/$F"; then
+    elif grep -rqs "Device became unreachable" "$OUT/$F" "$OUT/$F.console" && python3 "$HERE/untouched.py" "$OUT/$F" "$OUT/$F.console"; then
       GLITCH="Maestro's driver died during the launch step, before the flow had touched the app"
     elif grep -qs "iOS driver not ready in time" "$OUT/$F.console" && ! find "$OUT/$F" -name "commands*.json" 2>/dev/null | grep -q .; then
       GLITCH="Maestro's driver never started, so no step ran"
