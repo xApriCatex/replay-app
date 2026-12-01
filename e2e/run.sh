@@ -123,6 +123,7 @@ PAUSE_S=""
 # stopped (the app reads the journal afresh each time a screen opens), and taken out again after.
 SEED_TEXT="$(python3 -c "print(('Steady seeded line, ' * 30)[:600])")"
 RAN=0
+RETRIED=""
 for F in $FLOWS; do
   FLOW="$HERE/flows/$F.yaml"
   echo "==== $F ===="
@@ -162,6 +163,16 @@ for F in $FLOWS; do
     --test-output-dir="$OUT/$F" --debug-output="$OUT/$F/debug" --flatten-debug-output \
     --format=JUNIT --output="$OUT/$F.xml"
   CODE=$?
+  # Maestro's own driver can lose track of which app is in front ("No foreground app found": run 46640705110, 05b,
+  # large phone, app idle on its home screen for the whole minute). Only then, and only if the flow had not yet done
+  # anything to the app (every step before the failed one was setup or launch), the flow runs once more, said loudly.
+  if [ $CODE -ne 0 ] && grep -qs "No foreground app found" "$OUT/$F"/debug/xctest_runner_*.log      && python3 "$HERE/untouched.py" "$OUT/$F"; then
+    echo "RETRIED: $F (Maestro's driver lost the app in front before the flow had touched it)"
+    RETRIED="$RETRIED $F"
+    mv "$OUT/$F" "$OUT/$F-first-try"
+    maestro --device "$UDID" test ${VARS[@]+"${VARS[@]}"} "$FLOW"       --test-output-dir="$OUT/$F" --debug-output="$OUT/$F/debug" --flatten-debug-output       --format=JUNIT --output="$OUT/$F.xml"
+    CODE=$?
+  fi
   case "$F" in 03c-*|03d-*) xcrun simctl ui "$UDID" content_size large || { echo "FAILED: could not put the text size back"; FAILED=1; } ;; esac
   case "$F" in 03d-*) xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true; motion false || FAILED=1 ;; esac
   if [ $CODE -ne 0 ]; then
@@ -395,4 +406,5 @@ echo "==== screenshots ===="
 python3 "$HERE/check_shots.py" "$OUT" || FAILED=1
 xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
 if [ $FAILED -ne 0 ]; then echo "ROBOT RUN FAILED"; exit 1; fi
+[ -n "$RETRIED" ] && echo "Flows run twice after a driver glitch:$RETRIED"
 echo "ROBOT RUN PASSED"
