@@ -130,7 +130,15 @@ name: Speeds and the slider, measured
           id: "replay-clock"
       - evalScript: ${output.a1 = Date.now()}
       - evalScript: ${output.c1 = (parseInt(maestro.copiedText.split('/')[0].split(':')[0]) * 60 + parseInt(maestro.copiedText.split('/')[0].split(':')[1]))}
-- evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 14000) {} return 0; })()}
+# The text read while it plays, not only once paused (Codex re-judge 6): read between the two clock readings, with
+# the replay still playing afterwards, it must be the seed's opening and as long as the stored times allow between
+# them (from the keys shown at the start of reading 1's whole second to the end of reading 2's); checked below.
+- evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 5000) {} return 0; })()}
+- copyTextFrom:
+    id: "replay-page"
+- evalScript: ${output.tp = maestro.copiedText.replace(/^Text so far:[ ]?/, '')}
+- assertVisible: "Pause"
+- evalScript: ${(function () { var t = Date.now(); while (Date.now() - t < 9000) {} return 0; })()}
 - evalScript: ${output.b0 = 0}
 - evalScript: ${output.b1 = 9999}
 - repeat:
@@ -147,6 +155,11 @@ name: Speeds and the slider, measured
 - assertTrue: ${output.a1 - output.a0 <= 2000 && output.b1 - output.b0 <= 2000}
 - assertTrue: ${output.c2 - output.c1 <= 1 * (output.b1 - output.a0) / 1000 + 1}
 - assertTrue: ${output.c2 - output.c1 >= 1 * (output.b0 - output.a1) / 1000 - 1}
+- evalScript: ${output.plo = Math.min(SEED_TEXT.length, Math.max(0, Math.floor((output.c1 * 1000 - LEAD_IN) / SEED_STEP) + 1))}
+- evalScript: ${output.phi = Math.min(SEED_TEXT.length, Math.max(0, Math.floor((output.c2 * 1000 + 999 - LEAD_IN) / SEED_STEP) + 1))}
+- evalScript: ${console.log('1× while playing shows ' + output.tp.length + ' keys, the stored times say ' + output.plo + ' to ' + output.phi)}
+- assertTrue: ${output.tp.length >= output.plo && output.tp.length <= output.phi && output.tp.length > 0}
+- assertTrue: ${SEED_TEXT.indexOf(output.tp) == 0}
 - tapOn:
     id: "play"
     waitToSettleTimeoutMs: 300
