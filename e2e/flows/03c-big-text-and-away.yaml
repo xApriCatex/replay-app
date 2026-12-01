@@ -76,4 +76,4 @@ name: Large text, and leaving the app mid-replay
 - assertVisible:
     id: "step-forward"
 - takeScreenshot: 05e-large-text-away
-- stopApp
+- runFlow: ../sub/stop.yaml

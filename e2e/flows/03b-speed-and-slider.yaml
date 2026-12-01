@@ -323,4 +323,4 @@ name: Speeds and the slider, measured
 - assertTrue: ${SEED_TEXT.indexOf(output.tx) == 0}
 - tapOn: "1×"
 - takeScreenshot: 05c-replay-measured
-- stopApp
+- runFlow: ../sub/stop.yaml

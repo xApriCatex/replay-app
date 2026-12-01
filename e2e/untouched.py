@@ -19,8 +19,16 @@ APP_EXIT = ("crashed", "app is not running", "application is not running", "term
             "exited unexpectedly")
 
 
+STOPPER = "127.0.0.1:17777/stop"  # sub/stop.yaml closes the app from the Mac before each launch (43ge)
+
+
 def keys(step):
     return set((step.get("command") or {}).keys())
+
+
+def is_setup(step):
+    k = keys(step)
+    return k <= SETUP or (k == {"evalScriptCommand"} and STOPPER in json.dumps(step["command"]))
 
 
 def is_launch(step):
@@ -39,7 +47,7 @@ def untouched(steps, texts=(), alive=False):
     for s in steps:
         if (s.get("metadata") or {}).get("status") == "FAILED":
             return is_launch(s) or (alive and launched and keys(s) <= CHECK and bool(keys(s)))
-        if not keys(s) <= SETUP:
+        if not is_setup(s):
             return False
         launched = launched or is_launch(s)
     return False
@@ -62,6 +70,7 @@ def selftest():
     ok = {"metadata": {"status": "COMPLETED"}}
     fail = {"metadata": {"status": "FAILED"}}
     check = {"command": {"assertConditionCommand": {}}}
+    stop = {"command": {"evalScriptCommand": {"scriptString": "http.get('http://127.0.0.1:17777/stop')"}}}
     cases = [
         ([{**launch, **fail}], (), False, True),
         ([{"command": {"launchAppCommand": {}}, **fail}], (), False, True),
@@ -75,6 +84,9 @@ def selftest():
         ([{**launch, **fail}], ("Maestro: App crashed or stopped while executing flow",), False, False),
         ([{**launch, **ok}, {**check, **fail}], ("App crashed",), True, False),
         ([], (), True, False),
+        ([{**launch, **ok}, {**stop, **ok}, {"command": {"launchAppCommand": {}}, **ok}, {**check, **fail}], (), True, True),
+        ([{**launch, **ok}, {"command": {"evalScriptCommand": {"scriptString": "output.x = 1"}}, **ok}, {**check, **fail}],
+         (), True, False),
     ]
     bad = [i for i, (steps, texts, alive, want) in enumerate(cases) if untouched(steps, texts, alive) != want]
     # The command-line path too, on files (run 46714999431 broke there while the rule above passed).

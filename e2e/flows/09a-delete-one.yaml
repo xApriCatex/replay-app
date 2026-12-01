@@ -32,4 +32,4 @@ name: Delete one entry with its history
 - assertNotVisible: ".*Doomed draft.*"
 - assertVisible: ".*Kept too.*"
 - takeScreenshot: 16-one-deleted
-- stopApp
+- runFlow: ../sub/stop.yaml

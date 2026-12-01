@@ -14,7 +14,7 @@ name: Text only and Ask each time
     visible: "Writing history for new entries"
     timeout: 15000
 - tapOn: "Text only"
-- stopApp
+- runFlow: ../sub/stop.yaml
 - runFlow: ../sub/launch.yaml
 - extendedWaitUntil:
     visible: "New entry"
@@ -30,7 +30,7 @@ name: Text only and Ask each time
     commands:
       - pressKey: Backspace
 - waitForAnimationToEnd
-- stopApp
+- runFlow: ../sub/stop.yaml
 - runFlow: ../sub/launch.yaml
 - extendedWaitUntil:
     visible: "New entry"
@@ -41,7 +41,7 @@ name: Text only and Ask each time
     visible: "Writing history for new entries"
     timeout: 15000
 - tapOn: "Ask each time"
-- stopApp
+- runFlow: ../sub/stop.yaml
 - runFlow: ../sub/launch.yaml
 - extendedWaitUntil:
     visible: "New entry"
@@ -62,7 +62,7 @@ name: Text only and Ask each time
     commands:
       - pressKey: Backspace
 - waitForAnimationToEnd
-- stopApp
+- runFlow: ../sub/stop.yaml
 - runFlow: ../sub/launch.yaml
 - extendedWaitUntil:
     visible: "New entry"

@@ -27,7 +27,7 @@ name: A save that fails half-way leaves nothing half-saved
     timeout: 15000
 - tapOn: "OK"
 - assertVisible: "Not saved yet"
-- stopApp
+- runFlow: ../sub/stop.yaml
 # Then the entry that keeps its history.
 - runFlow: ../sub/launch.yaml
 - extendedWaitUntil:
@@ -51,4 +51,4 @@ name: A save that fails half-way leaves nothing half-saved
 - tapOn: "OK"
 - assertVisible: "Not saved yet"
 - takeScreenshot: 15-half-save-failed
-- stopApp
+- runFlow: ../sub/stop.yaml

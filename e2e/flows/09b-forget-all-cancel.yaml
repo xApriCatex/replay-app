@@ -23,4 +23,4 @@ name: Forget all, cancelled
     notVisible: "How \\d+ (entry was|entries were) written is removed from this phone for good\\..*"
     timeout: 10000
 - assertNotVisible: "Forgotten"
-- stopApp
+- runFlow: ../sub/stop.yaml

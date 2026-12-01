@@ -125,6 +125,13 @@ PAUSE_S=""
 SEED_TEXT="$(python3 -c "print(('Steady seeded line, ' * 30)[:600])")"
 RAN=0
 RETRIED=""
+# The flows close the app through this Mac-side helper (sub/stop.yaml), never Maestro's stopApp: its XCTest close
+# can fail and take the driver down mid-flow (run 46725054448, 05c on both phones). APP-CHECKLIST 43ge.
+python3 "$HERE/stopper.py" "$UDID" "$BUNDLE" "$NAME" 17777 > "$OUT/stopper.log" 2>&1 &
+STOPPER=$!
+trap 'kill $STOPPER 2>/dev/null' EXIT
+for _ in 1 2 3 4 5 6 7 8 9 10; do grep -qs listening "$OUT/stopper.log" && break; sleep 1; done
+grep -qs listening "$OUT/stopper.log" || { echo "FAILED: the robot's app stopper did not start"; cat "$OUT/stopper.log"; exit 1; }
 for F in $FLOWS; do
   FLOW="$HERE/flows/$F.yaml"
   echo "==== $F ===="

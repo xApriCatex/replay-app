@@ -56,7 +56,7 @@ name: History back on
     id: "editor"
 - evalScript: ${console.log('05d after the made-up word, text is [' + maestro.copiedText + ']')}
 - assertTrue: ${maestro.copiedText == 'All ok offkept'}
-- stopApp
+- runFlow: ../sub/stop.yaml
 # Still on after the app is started again.
 - runFlow: ../sub/launch.yaml
 - extendedWaitUntil:
@@ -95,4 +95,4 @@ name: History back on
 - evalScript: ${console.log('05d at the end, text is [' + maestro.copiedText + ']')}
 - assertTrue: ${maestro.copiedText == 'All ok'}
 - takeScreenshot: 10b-history-back-on
-- stopApp
+- runFlow: ../sub/stop.yaml

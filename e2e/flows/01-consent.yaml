@@ -4,6 +4,7 @@ name: Consent comes first
 ---
 - launchApp:
     clearState: true
+    stopApp: false  # run.sh stopped it from the Mac (43ge)
 - repeat:
     while:
       visible: "(Sign in to Apple.Account|You must enter both your Apple.Account and password\\.)"

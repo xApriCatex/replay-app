@@ -30,4 +30,4 @@ name: Delete one entry, cancelled
     notVisible: "The text and its history are removed from this phone for good\\."
     timeout: 10000
 - assertVisible: "Doomed draft"
-- stopApp
+- runFlow: ../sub/stop.yaml

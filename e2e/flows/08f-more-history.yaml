@@ -29,7 +29,7 @@ name: Two more entries with history
     visible: "Watch how you wrote this"
     timeout: 15000
 - assertVisible: "Doomed draft"
-- stopApp
+- runFlow: ../sub/stop.yaml
 - runFlow: ../sub/launch.yaml
 - extendedWaitUntil:
     visible: "New entry"
@@ -55,4 +55,4 @@ name: Two more entries with history
     visible: "Watch how you wrote this"
     timeout: 15000
 - assertVisible: "Kept too"
-- stopApp
+- runFlow: ../sub/stop.yaml

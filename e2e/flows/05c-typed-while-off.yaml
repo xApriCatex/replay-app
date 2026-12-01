@@ -13,4 +13,4 @@ name: Typed while history is off
       - pressKey: Backspace
 - waitForAnimationToEnd
 - takeScreenshot: 10-history-off
-- stopApp
+- runFlow: ../sub/stop.yaml

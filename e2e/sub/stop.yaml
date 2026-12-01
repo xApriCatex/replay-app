@@ -1,0 +1,6 @@
+appId: app.replayjournal
+---
+# Stops the app from the Mac (xcrun simctl terminate, through e2e/stopper.py) instead of Maestro's stopApp, whose
+# XCTest close can take the driver down mid-flow (run 46725054448, 05c on both phones). Fails the flow if the app
+# is still running. APP-CHECKLIST 43ge.
+- evalScript: ${(function () { var r = http.get('http://127.0.0.1:17777/stop'); if (r.body != 'stopped') throw new Error('robot stopper, ' + r.status + ' ' + r.body); return 1; })()}

@@ -1,6 +1,9 @@
 appId: app.replayjournal
 ---
-- launchApp
+# Closed from the Mac first, so launchApp need not close it through XCTest (43ge).
+- runFlow: stop.yaml
+- launchApp:
+    stopApp: false
 # The simulator sometimes asks to sign in to an Apple Account on first launch; that is not the app.
 - repeat:
     while:

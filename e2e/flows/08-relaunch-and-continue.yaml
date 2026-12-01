@@ -4,7 +4,7 @@
 appId: app.replayjournal
 name: Carrying on after a restart
 ---
-- stopApp
+- runFlow: ../sub/stop.yaml
 - runFlow: ../sub/launch.yaml
 - extendedWaitUntil:
     visible: "New entry"
@@ -30,7 +30,7 @@ name: Carrying on after a restart
     commands:
       - pressKey: Backspace
 - waitForAnimationToEnd
-- stopApp
+- runFlow: ../sub/stop.yaml
 - runFlow: ../sub/launch.yaml
 - extendedWaitUntil:
     visible: "New entry"

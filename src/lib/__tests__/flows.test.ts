@@ -94,6 +94,37 @@ test('the repeat check sees a tap in a repeat block and a tap with its own count
   expect(repeatedEditorTaps(flow('- tapOn: { id: editor, retryTapIfNoChange: false }\n'))).toBe(0);
 });
 
+// Maestro closes the app through XCTest, which can fail and take its driver down mid-flow (run 46725054448, 05c on
+// both phones). The app is closed from the Mac (sub/stop.yaml, e2e/stopper.py): no flow uses stopApp or killApp, and
+// every launchApp says stopApp: false (its default closes through XCTest too). APP-CHECKLIST 43ge.
+// A bare command (`- stopApp`) is a plain string in YAML, so it is read here as { stopApp: null }.
+function allCommands(list: unknown): Cmd[] {
+  if (!Array.isArray(list)) return [];
+  return list.flatMap(c => {
+    if (typeof c === 'string') return [{ [c]: null } as Cmd];
+    if (!c || typeof c !== 'object') return [];
+    const body = Object.values(c as Cmd)[0];
+    const inner = body && typeof body === 'object' ? (body as Cmd).commands : undefined;
+    return [c as Cmd, ...allCommands(inner)];
+  });
+}
+const closesThroughMaestro = (list: unknown) => allCommands(list).filter(c =>
+  'stopApp' in c || 'killApp' in c || ('launchApp' in c && (c.launchApp as Cmd | null)?.stopApp !== false)).length;
+
+test.each(files.map(f => [path.relative(root, f), f]))('%s never closes the app through Maestro', (_name, f) => {
+  expect(closesThroughMaestro(yaml.loadAll(fs.readFileSync(f, 'utf8'))[1])).toBe(0);
+});
+
+test('the close check sees a bare stopApp, a killApp, and a launchApp that closes by default', () => {
+  const flow = (t: string) => yaml.loadAll('appId: a\n---\n' + t)[1];
+  expect(closesThroughMaestro(flow('- stopApp\n'))).toBe(1);
+  expect(closesThroughMaestro(flow('- killApp\n'))).toBe(1);
+  expect(closesThroughMaestro(flow('- launchApp\n'))).toBe(1);
+  expect(closesThroughMaestro(flow('- launchApp:\n    clearState: true\n'))).toBe(1);
+  expect(closesThroughMaestro(flow('- repeat:\n    times: 1\n    commands:\n      - stopApp\n'))).toBe(1);
+  expect(closesThroughMaestro(flow('- launchApp:\n    stopApp: false\n'))).toBe(0);
+});
+
 // Kept as robot hygiene though it was not the cause of 05d (43au): the
 // robot's simulator starts with spell check, autocorrect and predictions off.
 test('the robot run turns the keyboard corrections off before the phone starts', () => {

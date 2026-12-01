@@ -24,4 +24,4 @@ name: Forget all writing history
     visible: "Forgotten"
     timeout: 15000
 - tapOn: "OK"
-- stopApp
+- runFlow: ../sub/stop.yaml

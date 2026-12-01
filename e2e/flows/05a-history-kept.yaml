@@ -21,4 +21,4 @@ name: A deleted word is kept while history is on
       - pressKey: Backspace
 - inputText: "ok"
 - waitForAnimationToEnd
-- stopApp
+- runFlow: ../sub/stop.yaml
