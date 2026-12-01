@@ -174,9 +174,16 @@ for F in $FLOWS; do
   # The same for the driver dying under the launch step ("Device became unreachable while processing terminateApp":
   # run 46680348013, 03 and 08e) and for a driver that never started, so no step ran ("iOS driver not ready in time":
   # the same run, 02). A failure inside the flow's own steps is never retried.
+  # A failed first check after launch counts only with the app proven alive: its process still running and no crash
+  # report since the run began (run 46714999431, 03b small phone: the driver lost a live, idle app). APP-CHECKLIST 43gd.
   GLITCH=""
   if [ $CODE -ne 0 ]; then
-    if grep -qs "No foreground app found" "$OUT/$F"/debug/xctest_runner_*.log && python3 "$HERE/untouched.py" "$OUT/$F" "$OUT/$F.console"; then
+    ALIVE=""
+    if pgrep -f "\.app/$NAME\$" >/dev/null && ! find ~/Library/Logs/DiagnosticReports -newer "$OUT/.started" -iname "*$NAME*" 2>/dev/null | grep -q .; then
+      ALIVE="--alive"
+    fi
+    echo "Retry check for $F: app ${ALIVE:+alive}${ALIVE:-not proven alive}"
+    if grep -qs "No foreground app found" "$OUT/$F"/debug/xctest_runner_*.log && python3 "$HERE/untouched.py" "$OUT/$F" $ALIVE "$OUT/$F.console"; then
       GLITCH="Maestro's driver lost the app in front before the flow had touched it"
     elif grep -rqs "Device became unreachable" "$OUT/$F" "$OUT/$F.console" && python3 "$HERE/untouched.py" "$OUT/$F" "$OUT/$F.console"; then
       GLITCH="Maestro's driver died during the launch step, before the flow had touched the app"
